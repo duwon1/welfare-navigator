@@ -2,7 +2,7 @@
 
 AI와 대화하며 내 상황에 맞는 복지 혜택을 찾는 서비스입니다. 편하게 말하면 AI가 조건을 알아듣고, 코드가 맞지 않는 혜택을 거른 뒤, **결과를 가장 많이 바꾸는 질문을 하나씩** 합니다.
 
-**[welfare-navigator-one.vercel.app](https://welfare-navigator-one.vercel.app)** — AI 무료 한도를 지키려고, AI와의 대화는 체험 링크로 들어온 사람만 쓸 수 있습니다. 주소만 열면 화면과 안내가 보입니다.
+**[welfare-navigator-one.vercel.app](https://welfare-navigator-one.vercel.app)** — 누구나 바로 써 볼 수 있습니다. AI 무료 한도를 지키려고 하루 사용 횟수를 제한합니다.
 
 ![부천 사는 28살인데 월세가 부담된다고 하자, 45개 중에서 AI가 4개를 고르고 무주택인지 묻는 화면](docs/images/pc.png)
 
@@ -82,13 +82,12 @@ GitHub Actions가 매일 05:17(한국 시간)에 공공데이터를 받아 이 �
 
 | 막는 것 | 방법 |
 |---|---|
-| 모르는 사람의 AI 사용 | 체험 링크(`주소/#demo=코드`)로 들어온 사람만 사용. 나머지에게는 안내만 보임 |
 | 한 사람이 계속 누르기 | IP당 1분 20회 |
 | 하루 총 사용 | AI를 쓰는 대화와 버튼을 합쳐 하루 100회. 서버가 나뉘거나 다시 켜지면 새로 세므로 대략적인 상한 |
 | 큰 요청, 검색 로봇 | 64KB 초과 거절, `noindex`와 `robots.txt` |
 
 1. Vercel에서 이 저장소를 연결합니다.
-2. 환경 변수에 `GEMINI_API_KEY`와 `GROQ_API_KEY` 중 하나 이상, 그리고 `DEMO_CODE`를 넣습니다. **AI 키는 반드시 결제가 연결되지 않은 것을 씁니다.** 요금을 확실히 막아 주는 것은 이것뿐입니다.
+2. 환경 변수에 `GEMINI_API_KEY`와 `GROQ_API_KEY` 중 하나 이상을 넣습니다. **AI 키는 반드시 결제가 연결되지 않은 것을 씁니다.** 요금을 확실히 막아 주는 것은 이것뿐입니다.
 3. Deploy Hook 주소를 GitHub secret `VERCEL_DEPLOY_HOOK_URL`에 넣으면 자료를 새로 받을 때마다 다시 배포됩니다.
 4. Vercel 방화벽에서 `/api/chat`에 IP당 60초 20회 규칙을 추가합니다. 코드의 제한은 서버마다 따로 세기 때문입니다.
 
@@ -106,7 +105,7 @@ matcher.py         맞지 않는 혜택 빼기와 순위
 questions.py       다음 질문 고르기
 gov.py             혜택 자료 읽기와 글자 검색(BM25)
 llm.py             Gemini·Groq 호출
-limits.py          체험 코드와 하루 사용 횟수
+limits.py          하루 사용 횟수
 privacy.py         주민등록번호 가리기
 cache.py           같은 질문의 답 1시간 보관
 collect.py         공공데이터 받기 (GitHub Actions)

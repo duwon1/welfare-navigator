@@ -48,10 +48,10 @@ class TurnBase(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def turn(self, data, *replies, use_ai=True):
+    def turn(self, data, *replies):
         """replies: AI가 차례로 돌려줄 답. 모자라면 테스트가 실패한다."""
         with mock.patch.object(chatbot.llm, "chat", side_effect=list(replies)) as self.ai:
-            return chatbot.turn(data, use_ai=use_ai)
+            return chatbot.turn(data)
 
 
 class TurnTests(TurnBase):
@@ -237,14 +237,6 @@ class ReplyGuardTests(TurnBase):
 
 class AiRequiredTests(TurnBase):
     """AI 서비스이므로 AI를 못 쓰면 흉내 내지 않고 안내만 한다."""
-
-    def test_visitor_without_the_code_only_gets_guidance(self):
-        before = state(topic="월세")
-        for data in ({"message": "월세"}, {"state": before}, {}):
-            with self.subTest(data=data):
-                r = self.turn(data, use_ai=False)
-                self.assertEqual((r["mode"], r["hits"], r["question"], self.ai.call_count), ("unavailable", [], None, 0))
-                self.assertIn("체험 링크", r["answer"])
 
     def test_ai_failure_only_gives_guidance_and_keeps_the_state(self):
         before = state(topic="문화", age=[28, 28])
