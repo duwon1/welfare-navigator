@@ -2,10 +2,9 @@
    버튼·조건 수정·더 보기는 message 없이 보낸다. 더 보기는 AI를 쓰지 않는다. */
 const $ = id => document.getElementById(id);
 const CONFIG = JSON.parse($('config').textContent);      // 대상, 지역, 조건 이름 (서버가 넣어 준다)
-const messagesEl = $('messages'), input = $('input'), sendBtn = $('send'), statusEl = $('status'), demoNote = $('demoNote');
+const messagesEl = $('messages'), resultsEl = $('results'), input = $('input'), sendBtn = $('send'), statusEl = $('status'), demoNote = $('demoNote');
 const EMPTY = { target: 'me', region: null, age: null, status: {}, income: null, topic: '', terms: [], names: [], skipped: [], asked: 0 };
 const INCOME = ['50% 이하', '51~75%', '76~100%', '101~200%', '200% 초과'];
-const MODE_LABEL = { ai: 'AI 답변', cache: '저장된 답변' };
 const ERROR_TEXT = '문제가 생겼어요. 잠시 후 다시 시도해 주세요.';
 
 let state = { ...EMPTY }, asked = null, shown = [], busy = false;
@@ -34,6 +33,13 @@ function button(cls, text, onClick) {
   b.addEventListener('click', onClick);
   return b;
 }
+function icon(name, size = 20) {
+  const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg'), use = document.createElementNS(NS, 'use');
+  svg.setAttribute('width', size); svg.setAttribute('height', size); svg.setAttribute('aria-hidden', 'true');
+  use.setAttribute('href', '#i-' + name);
+  svg.append(use);
+  return svg;
+}
 const merge = (base, change) => ({ ...base, ...change, status: { ...base.status, ...(change.status || {}) } });
 function without(base, field) {
   const next = { ...base, status: { ...base.status }, asked: 0 };
@@ -54,9 +60,9 @@ function conditionList() {
 function drawBar() {
   $('target').value = state.target;
   $('conditions').replaceChildren(...conditionList().map(([field, text, label]) => {
-    const b = button('cond', text, () => ask({ state: without(state, field) }, `${label} 조건 지우기`));
+    const b = button('pill', text, () => ask({ state: without(state, field) }, `${label} 조건 지우기`));
     b.setAttribute('aria-label', `${text} 지우기`);
-    b.append(el('span', 'x', '✕'));
+    b.append(icon('x', 16));
     return b;
   }));
 }
@@ -67,9 +73,9 @@ $('target').addEventListener('change', e => {
 $('restart').addEventListener('click', () => {
   if (busy) return;
   state = { ...EMPTY }; asked = null; shown = [];
-  messagesEl.replaceChildren();
-  $('examples').hidden = false;
-  drawBar(); hello(); input.focus();
+  started = false; current = null;
+  messagesEl.replaceChildren(); resultsEl.replaceChildren();
+  drawBar(); hello(); place(); input.focus();
 });
 
 /* 조건 추가 창 */
@@ -88,7 +94,7 @@ $('add').addEventListener('click', () => {
   dialog.showModal();
 });
 $('statusList').append(...Object.entries(CONFIG.statuses).map(([name, label]) => {
-  const b = button('chip', label, () => { if (picked[name] === true) delete picked[name]; else picked[name] = true; drawPicked(); });
+  const b = button('toggle', label, () => { if (picked[name] === true) delete picked[name]; else picked[name] = true; drawPicked(); });
   b.dataset.name = name;
   return b;
 }));
@@ -106,85 +112,101 @@ $('addForm').addEventListener('submit', e => {
 });
 
 /* ---------- 혜택 카드 ---------- */
+function fact(list, label, value) {
+  if (!value || (typeof value === 'string' && !value.trim())) return;
+  const row = el('div'), dd = el('dd');
+  dd.append(value);
+  row.append(el('dt', '', label), dd);
+  list.append(row);
+}
 function makeCard(src) {
-  const card = el('div', 'card'), tags = el('div', 'tags');
-  (src.tags || []).forEach(t => tags.append(el('span', '', t)));
-  card.append(tags, el('h4', '', src.name));
-  if (src.matched.length || src.to_check.length) {
-    const fit = el('div', 'fit');
-    if (src.matched.length) fit.append(el('span', 'ok', '맞음: ' + src.matched.join(', ')));
-    if (src.to_check.length) fit.append(el('span', 'check', '확인 필요: ' + src.to_check.join(', ')));
-    card.append(fit);
+  const card = el('article', 'card'), mark = el('span', `icon ${src.kind}`), title = el('div');
+  mark.append(icon(src.kind, 27));
+  title.append(el('h3', '', src.name));
+  if (src.summary) title.append(el('p', 'sum', src.summary));
+  card.append(mark, title);
+  if (src.amount) {
+    const amount = el('p', 'amount');
+    amount.append(el('small', '', src.amount.label), src.amount.value);
+    card.append(amount);
   }
-  if (src.summary) card.append(el('p', 'sum', src.summary));
-  const rows = [['담당부처', src.org], ['신청방법', (src.how_to_apply || '').replaceAll('||', ', ')],
-                ['신청기한', src.deadline], ['문의처', src.phone]].filter(r => r[1]);
-  if (rows.length) {
-    const dl = el('dl');
-    rows.forEach(([k, v]) => dl.append(el('dt', '', k), el('dd', '', v)));
-    card.append(dl);
+
+  const facts = el('div', 'facts');
+  const flag = (cls, mark, text) => { const f = el('span', cls); f.append(icon(mark, 18), text); facts.append(f); };
+  if (src.closed) flag('fit check', 'question', '올해 접수가 끝났을 수 있어요');
+  if (src.matched.length) flag('fit', 'check', src.matched.join(', ') + ' 맞음');
+  if (src.to_check.length) flag('fit check', 'question', src.to_check.join(', ') + ' 확인 필요');
+  const list = el('dl');
+  let contact = src.contact.name;
+  if (src.contact.tel) {
+    contact = el('a', 'tel', src.contact.tel);
+    contact.href = 'tel:' + src.contact.tel.replaceAll('-', '');
+    contact.setAttribute('aria-label', `${src.contact.name || src.name} 전화 ${src.contact.tel}`);
   }
+  fact(list, '신청', src.how);
+  fact(list, '기한', src.deadline);
+  fact(list, '문의', contact);
+  if (list.children.length) facts.append(list);
   if (src.link) {
-    const act = el('div', 'card-actions'), a = el('a', '', '자세히 보기');
-    a.href = src.link; a.target = '_blank'; a.rel = 'noopener noreferrer';
-    a.setAttribute('aria-label', `${src.name} 자세히 보기`);
-    act.append(a); card.append(act);
-  }
+    const go = el('a', 'go', '자세히 보기');
+    go.href = src.link; go.target = '_blank'; go.rel = 'noopener noreferrer';
+    go.setAttribute('aria-label', `${src.name} 자세히 보기 (새 창)`);
+    go.append(icon('right', 18));
+    card.append(facts, go);
+  } else card.append(facts);
   return card;
 }
 
-/* ---------- 대화 ---------- */
-function addMessage(role, text, cls) {
-  const wrap = el('div', `msg ${role} ${cls || ''}`);
-  if (text) wrap.append(el('div', 'bubble', text));
-  messagesEl.append(wrap);
-  return wrap;
+/* ---------- 찾은 혜택: 넓은 화면은 오른쪽에 지금 것만, 좁은 화면은 대화 안에 ---------- */
+const wide = matchMedia('(min-width: 1000px)');
+let current = null;        // { node: 지금 결과, home: 이 결과가 나온 대화 }
+let started = false;       // 말하거나 누른 적이 있는가
+function place() {
+  if (current && wide.matches) resultsEl.replaceChildren(current.node);
+  else if (current && current.node.parentNode !== current.home) current.home.append(current.node);
+  $('examples').hidden = started && !(wide.matches && !current);
+  document.body.classList.toggle('started', started);
 }
-const toBottom = () => { messagesEl.scrollTop = messagesEl.scrollHeight; };
-const hello = () => addMessage('bot', '안녕하세요! 복지 혜택을 함께 찾아 드릴게요.\n어떤 도움이 필요하신지 편하게 말씀해 주세요. 예) 부천 사는 28살인데 월세가 부담돼요');
+wide.addEventListener('change', place);
+function showResult(node, home) {
+  if (current) current.home.append(current.node);
+  current = { node, home };
+  place();
+  resultsEl.scrollTop = 0;
+}
 
-function answerButtons(q) {
-  const box = el('div', 'answers');
-  box.setAttribute('role', 'group');
-  box.setAttribute('aria-label', q.text);
-  q.options.forEach(o => box.append(button('chip', o.label, () => ask({ state: merge(state, o.set) }, o.label))));
-  box.append(button('chip skip', '건너뛰기', () => ask({ state: { ...state, skipped: [...state.skipped, q.field] } }, '건너뛰기')));
-  return box;
+function foundTitle(data) {
+  const title = el('h2');
+  if (data.loose) title.textContent = '찾는 내용과 다를 수 있어요';
+  else if (!data.hits.length) title.textContent = '관련 있을 수 있는 혜택';
+  else title.append(`${data.total}개 중에서 AI가 `, el('em', '', `${data.hits.length}개`), '를 골랐어요');
+  return title;
 }
-function showAnswer(data) {
-  const wrap = addMessage('bot', data.answer), base = data.state;
-  data.notices.forEach(n => wrap.append(el('div', 'notice', n)));
-  if (data.question) wrap.append(answerButtons(data.question));
-  if (data.relax.length) {
-    const box = el('div', 'answers');
-    data.relax.forEach(r => box.append(button('chip', `${r.label} 조건 지우기 (${r.count}개)`, () => ask({ state: without(state, r.field) }, `${r.label} 조건 지우기`))));
-    wrap.append(box);
-  }
-  if (data.hits.length) {
-    if (data.loose) wrap.append(el('div', 'loose', '찾는 내용과 다를 수 있어요'));
-    const cards = el('div', 'cards');
-    cards.append(...data.hits.map(makeCard));
-    wrap.append(cards);
-  }
-  if (data.total > data.hits.length) addRelated(wrap, data);
-  if (MODE_LABEL[data.mode]) wrap.append(el('div', 'tag ai', MODE_LABEL[data.mode]));
-  return wrap;
+function cardList(hits) {
+  const cards = el('div', 'cards');
+  cards.append(...hits.map(makeCard));
+  return cards;
+}
+function makeResult(data) {
+  const found = el('div', 'found');
+  found.append(foundTitle(data));
+  if (data.hits.length) found.append(cardList(data.hits));
+  if (data.total > data.hits.length) addRelated(found, data);
+  return found;
 }
 /* AI가 고르지 않은 혜택. 고른 것이 있으면 버튼을 눌러야 보이고, 하나도 없으면 처음부터 보인다 */
-function addRelated(wrap, data) {
-  const base = data.state, exclude = data.hits.map(h => h.id), left = data.total - exclude.length;
-  const title = el('div', 'loose', '관련 있을 수 있는 혜택'), cards = el('div', 'cards');
+function addRelated(found, data) {
+  const base = data.state, exclude = data.hits.map(h => h.id), left = data.total - exclude.length, cards = el('div', 'cards');
   let offset = 0;
-  const more = button('btn ghost more', '', async () => {
+  const more = button('more', '', async () => {
     if (busy) return;
     const next = await request({ state: base, offset, exclude });
-    if (!next) return;
-    if (next.mode === 'unavailable') { addMessage('bot', next.answer); return; }
+    if (next.mode === 'unavailable') { addFailure(next); toBottom(); return; }
     shown = [...shown, ...next.others.map(h => h.id)].slice(-12);
-    add(next.others)?.querySelector('a')?.focus({ preventScroll: true });
+    add(next.others)?.querySelector('a.go')?.focus({ preventScroll: true });
   });
   function add(hits) {
-    if (!offset && hits.length) more.before(title, cards);
+    if (!offset && hits.length) more.before(...(exclude.length ? [el('h2', '', '관련 있을 수 있는 혜택')] : []), cards);
     const added = hits.map(makeCard);
     cards.append(...added);
     offset += hits.length;
@@ -192,14 +214,61 @@ function addRelated(wrap, data) {
     if (offset >= left || (offset && !hits.length)) more.remove();
     return added[0];
   }
-  wrap.append(more);
+  found.append(more);
   add(data.others);
 }
 
-/* 서버에 묻고 답을 돌려준다. 실패하면 화면에 알리고 null */
+/* ---------- 대화 ---------- */
+function addMessage(role, text) {
+  const wrap = el('div', `msg ${role}`);
+  if (text) wrap.append(el('div', 'bubble', text));
+  messagesEl.append(wrap);
+  return wrap;
+}
+const toBottom = () => { messagesEl.scrollTop = messagesEl.scrollHeight; };
+const hello = () => addMessage('bot', '안녕하세요! 복지 혜택을 함께 찾아 드릴게요.\n예) 부천 사는 28살인데 월세가 부담돼요');
+
+/* 이유는 작게, 질문은 크게: "나이에 따라 달라져요. 나이가 어떻게 되세요?" */
+function askBox(q) {
+  const box = el('div', 'askbox'), cut = q.text.lastIndexOf('. ');
+  if (cut > 0) box.append(el('p', 'why', q.text.slice(0, cut + 1)));
+  box.append(el('h2', '', q.text.slice(cut > 0 ? cut + 2 : 0)));
+  const answers = el('div', q.options.length < 3 ? 'answers few' : 'answers');
+  answers.setAttribute('role', 'group');
+  answers.setAttribute('aria-label', q.text);
+  q.options.forEach(o => answers.append(button('answer', o.label, () => ask({ state: merge(state, o.set) }, o.label))));
+  answers.append(button('answer skip', '건너뛰기', () => ask({ state: { ...state, skipped: [...state.skipped, q.field] } }, '건너뛰기')));
+  box.append(answers);
+  return box;
+}
+function showAnswer(data, changed) {
+  const q = data.question, text = q && data.answer.endsWith(q.text) ? data.answer.slice(0, -q.text.length).trim() : data.answer;
+  const wrap = addMessage('bot', text);
+  data.notices.forEach(n => wrap.append(el('div', 'notice', n)));
+  if (q) wrap.append(askBox(q));
+  if (data.relax.length) {
+    const box = el('div', 'answers');
+    data.relax.forEach(r => box.append(button('answer', `${r.label} 조건 지우기 (${r.count}개)`, () => ask({ state: without(state, r.field) }, `${r.label} 조건 지우기`))));
+    wrap.append(box);
+  }
+  if (data.hits.length || data.others.length) showResult(makeResult(data), wrap);
+  else if (changed && current) { current.home.append(current.node); current = null; resultsEl.replaceChildren(); place(); }      // 지난 조건의 결과를 남기지 않는다
+}
+/* 실패를 알리고, 다시 해 볼 만하면 버튼을 준다 */
+function addFailure(data, again) {
+  const wrap = addMessage('bot', data.answer);
+  if (!again || !data.retry) return;
+  const box = el('div', 'answers');
+  box.append(button('answer retry', '다시 시도', () => { if (busy) return; wrap.remove(); again(); }));
+  wrap.append(box);
+}
+
+/* 서버에 묻고 답을 돌려준다. 실패하면 mode가 unavailable이고, 다시 해 볼 만하면 retry가 true다 */
 async function request(body) {
   busy = true; sendBtn.disabled = true; document.body.classList.add('busy');
-  const loading = addMessage('bot', '찾는 중...', 'typing');
+  const loading = el('div', 'msg bot typing');
+  loading.append(el('i'), el('i'), el('i'), el('span', '', '찾는 중이에요'));
+  messagesEl.append(loading);
   toBottom();
   try {
     const res = await fetch('/api/chat', {
@@ -207,34 +276,39 @@ async function request(body) {
       headers: { 'Content-Type': 'application/json', 'X-Demo-Code': encodeURIComponent(demoCode) },
     });
     const data = await res.json();
-    if (!res.ok) { addMessage('bot', data.error || ERROR_TEXT); return null; }
+    if (!res.ok) return { mode: 'unavailable', answer: data.error || ERROR_TEXT, retry: true };
     if (statusEl) statusEl.textContent = statusEl.dataset.label + data.total_tokens;
     if (demoNote) demoNote.hidden = data.ai_open;        // 코드가 틀렸으면 안내를 다시 보여 준다
-    return data;
+    return { ...data, retry: data.ai_open };
   } catch (e) {
-    addMessage('bot', ERROR_TEXT);
-    return null;
+    return { mode: 'unavailable', answer: ERROR_TEXT, retry: true };
   } finally {
     loading.remove();
     busy = false; sendBtn.disabled = false; document.body.classList.remove('busy');
   }
 }
 
-/* body: {message} 또는 {state}. say: 사용자가 한 말이나 누른 것 */
-async function ask(body, say) {
+/* body: {message} 또는 {state}. say: 사용자가 한 말이나 누른 것. mine: 다시 시도할 때 이미 화면에 있는 말 */
+async function ask(body, say, mine) {
   if (busy) { drawBar(); return; }
-  $('examples').hidden = true;
-  const mine = addMessage('user', say);
+  started = true;
+  mine = mine || addMessage('user', say);
+  place();
   const data = await request(body.message ? { message: body.message, state, asked, shown } : body);
-  if (body.message && (!data || data.mode === 'unavailable') && !input.value) input.value = body.message;      // 다시 적지 않게 돌려준다
-  if (!data) { drawBar(); toBottom(); return; }
-  if (data.mode === 'unavailable') { addMessage('bot', data.answer); drawBar(); toBottom(); return; }      // 조건과 버튼은 그대로 둔다
+  if (data.mode === 'unavailable') {                     // 조건과 버튼은 그대로 두고, 적은 말은 돌려준다
+    if (body.message && !input.value) input.value = body.message;
+    addFailure(data, () => { if (input.value === body.message) input.value = ''; ask(body, say, mine); });
+    drawBar(); toBottom();
+    return;
+  }
   document.querySelectorAll('.answers').forEach(b => b.remove());      // 지난 질문의 버튼은 없앤다
+  const facts = s => JSON.stringify([s.target, s.region, s.age, s.status, s.income, s.topic]);
+  const changed = facts(state) !== facts(data.state);
   state = data.state;
   asked = data.question ? data.question.field : null;
   if (data.hits.length || data.others.length) shown = [...data.hits, ...data.others].map(h => h.id);
   drawBar();
-  showAnswer(data);
+  showAnswer(data, changed);
   mine.scrollIntoView({ block: 'start' });
   if (body.message && matchMedia('(hover: hover)').matches) input.focus();      // 휴대폰에서는 자판이 결과를 가리지 않게 둔다
 }
@@ -246,6 +320,6 @@ $('form').addEventListener('submit', e => {
   input.value = '';
   ask({ message: text }, text);
 });
-document.querySelectorAll('#examples button').forEach(b => b.addEventListener('click', () => ask({ message: b.textContent }, b.textContent)));
+document.querySelectorAll('#examples .tile').forEach(b => b.addEventListener('click', () => { const text = b.querySelector('.say').textContent; ask({ message: text }, text); }));
 drawBar();
 hello();

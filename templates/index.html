@@ -3,51 +3,77 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>복지 혜택 찾기 챗봇</title>
+  <meta name="theme-color" content="#f2f4f8">
+  <title>복지 혜택 찾기</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%232461ff'/%3E%3Cpath d='M23 11 13.5 20.5 9 16' fill='none' stroke='%23fff' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
-  <div class="topbar">
-    <div class="topbar-in">
-      <div class="logo">
-        <div class="logo-mark" aria-hidden="true">☺</div>
-        <div>
-          <h1>복지 혜택 찾기</h1>
-          <p>내 상황에 맞는 복지혜택을 물어보세요</p>
-        </div>
-      </div>
-    </div>
-  </div>
+  {# 선 그림 모음. 화면 여러 곳에서 이름으로 꺼내 쓴다 #}
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      {% for name, path in {
+        'home': '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1Z"/>',
+        'money': '<circle cx="12" cy="12" r="9"/><path d="m8 9 2 7 2-6 2 6 2-7M7 12h10"/>',
+        'baby': '<circle cx="12" cy="12" r="9"/><path d="M9 12h.01M15 12h.01M9.5 15.5a4 4 0 0 0 5 0M12 3c0 2 1.5 2.5 2.5 2"/>',
+        'study': '<path d="M12 6.5C10.5 5 8 4.5 4 4.5v13c4 0 6.5.5 8 2 1.5-1.5 4-2 8-2v-13c-4 0-6.5.5-8 2ZM12 6.5v13"/>',
+        'work': '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2M3 12.5h18"/>',
+        'health': '<path d="M20.5 5.5a5 5 0 0 0-7.1 0L12 7l-1.4-1.5a5 5 0 0 0-7.1 7.100L12 21l8.5-8.400a5 5 0 0 0 0-7.100ZM7 12.5h2.5l1.5-2.5 2 4 1.2-1.5H17"/>',
+        'care': '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.800a3.5 3.5 0 0 1 0 6.400M18 14.5a6.5 6.5 0 0 1 3.5 5.5"/>',
+        'culture': '<path d="M3 8.5V6a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v2.5a3.5 3.5 0 0 0 0 7V18a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-2.5a3.5 3.5 0 0 0 0-7ZM14 5v2.5M14 11v2M14 16.5V19"/>',
+        'farm': '<path d="M12 21v-9M12 12c0-4-3-6-8-6 0 4.5 3 6.5 8 6ZM12 10c0-3.5 3-5.5 8-5.5 0 4.5-3 6.5-8 6"/>',
+        'safety': '<path d="M12 3 4.5 6v5.5c0 4.5 3 8 7.5 9.5 4.5-1.5 7.5-5 7.5-9.5V6ZM9 12l2.2 2.200L15 10"/>',
+        'shop': '<path d="M4 10v10h16V10M3 10l1.5-6h15L21 10a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0ZM10 20v-5h4v5"/>',
+        'etc': '<path d="M12 3v18M5 8h14v13H5ZM3 8V5.5h18V8M12 5.5C10 2 6 2.5 7 5.5M12 5.5C14 2 18 2.5 17 5.5"/>',
+        'check': '<path d="M20 6 9 17l-5-5"/>', 'question': '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.300c-.7.3-1 .8-1 1.700M12 16.800h.01"/>',
+        'x': '<path d="M18 6 6 18M6 6l12 12"/>', 'plus': '<path d="M12 5v14M5 12h14"/>', 'down': '<path d="m6 9 6 6 6-6"/>',
+        'right': '<path d="m9 18 6-6-6-6"/>', 'up': '<path d="M12 19V5M5 12l7-7 7 7"/>', 'redo': '<path d="M3 12a9 9 0 1 0 3-6.700L3 8M3 3v5h5"/>'
+      }.items() %}<symbol id="i-{{ name }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{{ path|safe }}</symbol>{% endfor %}
+    </defs>
+  </svg>
+  {% macro icon(name, size=20) %}<svg width="{{ size }}" height="{{ size }}" aria-hidden="true"><use href="#i-{{ name }}"></use></svg>{% endmacro %}
 
-  <main class="wrap">
-    <section class="chat">
-      <div class="bar" aria-label="찾는 조건">
-        <label class="who">대상 <select id="target">{% for value, label in config.targets.items() %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select></label>
-        <div id="conditions" class="conditions"></div>
-        <button type="button" class="chip" id="add">+ 조건 추가</button>
-        <button type="button" class="chip" id="restart">처음부터</button>
-      </div>
-      <div id="messages" class="messages" aria-live="polite"></div>
-      <div class="examples" id="examples">
-        <button type="button" class="chip">취업 준비 중이에요</button>
-        <button type="button" class="chip">아기가 태어났어요</button>
-        <button type="button" class="chip">등록금이 부담돼요</button>
-        <button type="button" class="chip">가게 운영 자금이 필요해요</button>
-      </div>
-      {% if public %}<p class="demo-note" id="demoNote">이 서비스는 AI와 대화하며 혜택을 찾아요. 체험 링크로 들어오면 바로 써 볼 수 있어요.</p>{% endif %}
-      <form id="form" class="input-row">
-        <input id="input" type="text" maxlength="300" placeholder="예: 부천 사는 28살인데 월세가 부담돼요" aria-label="메시지" autocomplete="off">
-        <button type="submit" id="send" class="btn">전송</button>
-      </form>
-      <div class="status">
-        <div>참고용 정보예요. 정확한 자격과 신청 기간은 공식 사이트에서 확인하세요.</div>
-        <div>입력한 내용은 AI 업체로 전송됩니다. 주민등록번호 같은 개인정보는 넣지 마세요.</div>
-        {% if data_date %}<div>데이터 기준일 {{ data_date }}</div>{% endif %}
-        {% if not public %}<div id="status" data-label="사용 토큰: ">사용 토큰: 0</div>{% endif %}
+  <main class="app">
+    <header class="top">
+      <h1>복지 혜택 찾기</h1>
+      <button type="button" id="restart">{{ icon('redo', 18) }}처음부터</button>
+    </header>
+
+    <div class="bar" role="group" aria-label="찾는 조건">
+      <span class="who"><select id="target" aria-label="누구의 혜택을 찾나요">{% for value, label in config.targets.items() %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select>{{ icon('down', 16) }}</span>
+      <div id="conditions" class="conditions"></div>
+      <button type="button" class="pill add" id="add">{{ icon('plus', 18) }}조건<span class="long"> 추가</span></button>
+    </div>
+
+    <div id="messages" class="messages" aria-live="polite"></div>
+
+    <section class="start" id="examples" aria-labelledby="startTitle">
+      <h2 id="startTitle">어떤 도움이 필요하세요?</h2>
+      <p>가까운 상황을 누르거나, 왼쪽에 편하게 적어 주세요.</p>
+      <div class="tiles">
+        {% for kind, text in [('home', '월세가 부담돼요'), ('work', '취업 준비 중이에요'), ('baby', '아기가 태어났어요'),
+                              ('study', '등록금이 부담돼요'), ('health', '부모님 병원비가 걱정돼요'), ('shop', '가게 운영 자금이 필요해요')] %}
+        <button type="button" class="tile"><span class="icon {{ kind if kind != 'shop' else 'money' }}">{{ icon(kind, 26) }}</span><span class="say">{{ text }}</span></button>
+        {% endfor %}
       </div>
     </section>
-  </main>
 
+    {% if public %}<p class="demo-note" id="demoNote">이 서비스는 AI와 대화하며 혜택을 찾아요. 체험 링크로 들어오면 바로 써 볼 수 있어요.</p>{% endif %}
+
+    <form id="form" class="input-row">
+      <input id="input" type="text" maxlength="300" placeholder="상황을 편하게 적어 주세요" aria-label="메시지" autocomplete="off" enterkeyhint="send">
+      <button type="submit" id="send" class="send" aria-label="보내기">{{ icon('up', 22) }}</button>
+    </form>
+
+    <footer class="foot">
+      참고용이니 정확한 자격은 공식 사이트에서 확인하세요.
+      입력한 내용은 AI 업체로 전송됩니다. 주민등록번호 같은 개인정보는 넣지 마세요.
+      {% if data_date %}<span class="date">데이터 기준일 {{ data_date }}</span>{% endif %}
+      {% if not public %}<span id="status" data-label="· 사용 토큰 ">· 사용 토큰 0</span>{% endif %}
+    </footer>
+
+    <section class="results" id="results" aria-label="찾은 혜택"></section>
+  </main>
 
   <dialog id="addDialog" aria-labelledby="addTitle">
     <form id="addForm">
@@ -67,13 +93,15 @@
       </div>
       <div class="status-list" id="statusList" role="group" aria-label="해당하는 것"></div>
       <div class="dlg-actions">
-        <button type="button" class="btn ghost" id="addCancel">취소</button>
-        <button type="submit" class="btn">적용</button>
+        <button type="button" id="addCancel">취소</button>
+        <button type="submit" class="main">적용</button>
       </div>
     </form>
   </dialog>
 
   <script id="config" type="application/json">{{ config|tojson }}</script>
   <script src="{{ url_for('static', filename='chat.js') }}"></script>
+  {# 글꼴은 맨 끝에서 받아서, 늦거나 못 받아도 화면이 먼저 보이게 한다 #}
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.css" integrity="sha384-2nNKoOPayicGa+aRguOQuiZP+RqQ4G3jalfDeOgftkKD7zBM2gJXTwcFqCZltdv0" crossorigin="anonymous">
 </body>
 </html>

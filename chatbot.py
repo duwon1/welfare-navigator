@@ -7,6 +7,7 @@ import json
 import re
 
 import cache
+import cards
 import conditions
 import gov
 import limits
@@ -65,16 +66,6 @@ def _ai_caller():
 
 
 # ---------- 화면에 보낼 것 ----------
-def _card(item: dict, judged: dict[str, str]) -> dict:
-    tags = [t for t in (item.get("category"), item.get("support_type"), item.get("user_type")) if t]
-    tags = list(dict.fromkeys(p.strip() for t in tags for p in t.split("||") if p.strip()))[:3]
-    return {"id": item["id"], "name": item["name"], "link": item["link"], "tags": tags,
-            "summary": (item["benefit"] or item["summary"])[:110], "org": item["org"],
-            "how_to_apply": item["how_to_apply"][:60], "deadline": item["deadline"][:40], "phone": item["phone"],
-            "matched": [conditions.FIELD_LABELS[k] for k, v in judged.items() if v == "match"],
-            "to_check": [conditions.FIELD_LABELS[k] for k, v in judged.items() if v == "unknown"]}
-
-
 def _knows_something(state: dict) -> bool:
     return bool(state["region"] or state["age"] or state["income"] or state["status"])
 
@@ -179,13 +170,13 @@ def turn(data: dict, use_ai: bool = True) -> dict:
     before = state
     result.update(state=state, notices=notices)
 
-    def cards(hits: list) -> list[dict]:
-        return [_card(index.items[h.idx], h.judged) for h in hits]
+    def show(hits: list) -> list[dict]:
+        return [cards.make(index.items[h.idx], h.judged) for h in hits]
 
     if not message and (offset or exclude):                  # 더 보기: 고른 혜택을 뺀 나머지를 검색 순서대로
         ranked = matcher.rank(index, state)
         rest = [h for h in ranked if index.items[h.idx]["id"] not in exclude]
-        return {**result, "others": cards(rest[offset:offset + PAGE]), "total": len(ranked), "answer": ""}
+        return {**result, "others": show(rest[offset:offset + PAGE]), "total": len(ranked), "answer": ""}
 
     key = json.dumps([cache.make_key(message), state, asked, shown], ensure_ascii=False)
     if saved := cache.get(key):
@@ -209,7 +200,7 @@ def turn(data: dict, use_ai: bool = True) -> dict:
         total = len(ranked)
         if searching and not ranked and state["topic"]:
             result["relax"] = _relax(index, state)
-            result["hits"] = cards(matcher.rank(index, {**state, "topic": "", "terms": [], "names": []})[:PAGE])
+            result["hits"] = show(matcher.rank(index, {**state, "topic": "", "terms": [], "names": []})[:PAGE])
             result["loose"] = bool(result["hits"])
 
         question = questions.choose(index, state)
@@ -222,9 +213,9 @@ def turn(data: dict, use_ai: bool = True) -> dict:
         if pool := picker.candidates(index, ranked):
             pick = picker.pick(index, pool, state, message, total, asking, chat)
             picked, spoken = pick.hits, pick.text
-            result.update(hits=cards(picked), tokens=tokens + pick.tokens, mode="ai")
+            result.update(hits=show(picked), tokens=tokens + pick.tokens, mode="ai")
         if not picked:
-            result["others"] = cards(ranked[:PAGE])
+            result["others"] = show(ranked[:PAGE])
     except llm.LLMUnavailable:                               # 조건은 그대로 돌려줘서 다시 시도할 수 있게 한다
         return {**result, "state": before, "hits": [], "others": [], "total": 0, "question": None, "notices": [],
                 "answer": TRY_LATER, "mode": "unavailable"}
