@@ -3,7 +3,7 @@ name: 조건 데이터 확인
 on:
   push:
     branches: [feat/guided-chat]
-    paths: [".github/workflows/condition-stats.yml", "tools/condition_stats.py"]
+    paths: [".github/workflows/condition-stats.yml", "tools/condition_stats.py", "collect.py"]
 permissions:
   contents: read
 jobs:
