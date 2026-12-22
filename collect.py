@@ -21,6 +21,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 BASE_URL = "https://api.odcloud.kr/api/gov24/v3/serviceList"
+CONDITIONS_URL = "https://api.odcloud.kr/api/gov24/v3/supportConditions"   # 혜택별 나이·상황 조건
 OUT_PATH = Path(__file__).parent / "data" / "gov24_services.json"
 BOKJIRO_PATH = Path(__file__).parent / "data" / "bokjiro_services.json"
 # 한국사회보장정보원 복지서비스 목록 API (복지로) — 같은 인증키를 쓴다
@@ -67,8 +68,8 @@ def normalize(row: dict) -> dict:
     }
 
 
-def fetch_page(key: str, page: int) -> dict:
-    url = f"{BASE_URL}?page={page}&perPage={PER_PAGE}&serviceKey={key}"
+def fetch_page(key: str, page: int, url: str = BASE_URL) -> dict:
+    url = f"{url}?page={page}&perPage={PER_PAGE}&serviceKey={key}"
     last_error = None
     for attempt in range(1, RETRIES + 1):
         try:
@@ -84,6 +85,28 @@ def fetch_page(key: str, page: int) -> dict:
             time.sleep(attempt * 2)
     # 키가 오류 메시지에 섞여 출력되지 않도록 원인만 알린다
     raise RuntimeError(f"{page}페이지 수집 실패: {type(last_error).__name__}")
+
+
+def parse_conditions(row: dict) -> dict:
+    """지원조건 한 행에서 나이 범위와 켜진 조건 코드만 남긴다. 나이가 비었거나 0~0이면 모르는 것으로 본다."""
+    start, end = (int(row.get(code) or 0) for code in ("JA0110", "JA0111"))
+    age = [start, end or 120] if start or end else None
+    flags = sorted(code for code, value in row.items() if code.startswith("JA") and value == "Y")
+    return {"age": age, "flags": flags}
+
+
+def collect_conditions(key: str, log=print) -> dict[str, dict]:
+    """서비스ID → 지원조건."""
+    found, page, got = {}, 1, 0
+    while True:
+        body = fetch_page(key, page, CONDITIONS_URL)
+        rows = body.get("data", [])
+        found.update({r["서비스ID"]: parse_conditions(r) for r in rows if r.get("서비스ID")})
+        got += len(rows)
+        log(f"정부24 지원조건 {page}페이지: {len(rows)}건 (누적 {got} / 전체 {body.get('totalCount')})")
+        if not rows or got >= (body.get("totalCount") or 0):
+            return found
+        page += 1
 
 
 def _xml_page(url: str) -> ET.Element:
@@ -171,6 +194,18 @@ def run(key: str, log=print, progress=None, strict: bool = False) -> bool:
 
     if strict and len(items) < (total or 0) * STRICT_MIN_RATIO:
         log(f"정부24를 다 받지 못했습니다: {len(items)} / {total}건")
+        return False
+
+    try:
+        conditions = collect_conditions(key, log)
+    except RuntimeError as e:
+        log(f"지원조건 수집은 건너뜀: {e}")
+        conditions = {}
+    for it in items:
+        it["cond"] = conditions.get(it["id"])
+    known = sum(it["cond"] is not None for it in items)
+    if strict and known < len(items) * STRICT_MIN_RATIO:
+        log(f"지원조건을 다 받지 못했습니다: {known} / {len(items)}건")
         return False
 
     OUT_PATH.parent.mkdir(exist_ok=True)

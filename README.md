@@ -46,7 +46,9 @@ welfare-navigator/
 ├─ screenshots/          # 실행 화면 (README용)
 ├─ tests/test_limits.py  # AI 사용 제한·개인정보 테스트
 ├─ tests/test_collect.py # 데이터 받기 실패 판정 테스트
+├─ tests/test_fetch_data.py # 배포용 데이터 가져오기 테스트
 ├─ requirements.txt
+├─ fetch_data.py         # 배포할 때 미리 받아 둔 공공데이터 가져오기
 ├─ vercel.json           # Vercel 배포 설정
 ├─ .env.example          # API 키 설정 예시 (.env 로 복사해서 사용)
 ├─ .gitignore            # .env, 받아 온 공공데이터 제외
@@ -108,9 +110,9 @@ python app.py
 | 큰 요청, 검색 로봇 | 64KB 초과 거절, `noindex`와 `robots.txt` |
 
 1. Vercel에서 이 저장소를 연결합니다.
-2. 환경 변수에 `DATA_GO_KR_KEY`, `GROQ_API_KEY` 또는 `GEMINI_API_KEY`, `DEMO_CODE`를 넣습니다. **AI 키는 반드시 결제가 연결되지 않은 것을 씁니다.** 요금을 확실히 막아 주는 것은 이것뿐입니다.
-3. 공공데이터는 빌드할 때 받습니다. 다 받지 못하면 빌드가 실패하고 이전 버전이 유지됩니다.
-4. Vercel의 Deploy Hook 주소를 GitHub secret `VERCEL_DEPLOY_HOOK_URL`에 넣으면 일주일에 한 번 데이터를 새로 받습니다. 저장소에 60일 동안 활동이 없으면 GitHub가 이 예약을 끕니다.
+2. 환경 변수에 `GROQ_API_KEY` 또는 `GEMINI_API_KEY`, `DEMO_CODE`를 넣습니다. 공공데이터 키는 Vercel에 넣지 않습니다. **AI 키는 반드시 결제가 연결되지 않은 것을 씁니다.** 요금을 확실히 막아 주는 것은 이것뿐입니다.
+3. 공공데이터는 GitHub Actions가 매일 05:17(한국 시간)에 받아 이 저장소의 Releases(`data`)에 올리고, Vercel은 배포할 때 그 파일을 가져옵니다(`fetch_data.py`). 다 받지 못한 날은 마지막 파일을 그대로 씁니다. 이 작업에는 GitHub secret `DATA_GO_KR_KEY`가 필요합니다.
+4. Vercel의 Deploy Hook 주소를 GitHub secret `VERCEL_DEPLOY_HOOK_URL`에 넣으면 데이터를 새로 받을 때마다 사이트도 다시 배포됩니다. 저장소에 60일 동안 활동이 없으면 GitHub가 이 예약을 끕니다.
 5. Vercel 방화벽에서 `/api/chat`에 IP당 60초 20회 규칙을 추가합니다. 코드의 제한은 서버마다 따로 세기 때문입니다.
 
 `DEMO_CODE`를 넣지 않으면 공개 주소에서는 AI가 꺼집니다. PC에서 `python app.py`로 실행할 때는 코드가 필요 없고, 하루 50회 제한은 똑같이 적용됩니다(`.env`의 `AI_DAILY_LIMIT`로 변경).
@@ -119,7 +121,7 @@ python app.py
 ```bash
 python -m unittest discover -s tests -v
 ```
-검색 정확도, 오탐 방지, 한도 초과 대체 동작, 캐시, 후속 질문, 자격 문구, 입력·기록 제한, Groq·Gemini 키 처리, 되묻기, 필수 키 확인, 공공데이터 갱신(켤 때·하루 1회)과 실패 처리 등 79개를 확인합니다. 모두 실제 API 없이 돌아가며 키가 필요 없습니다.
+검색 정확도, 오탐 방지, 한도 초과 대체 동작, 캐시, 후속 질문, 자격 문구, 입력·기록 제한, Groq·Gemini 키 처리, 되묻기, 필수 키 확인, 공공데이터 갱신(켤 때·하루 1회)과 실패 처리 등 90개를 확인합니다. 모두 실제 API 없이 돌아가며 키가 필요 없습니다.
 
 ## 동작 흐름도 (Flowchart)
 **질문 처리**

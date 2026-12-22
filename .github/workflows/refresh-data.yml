@@ -1,15 +1,42 @@
-# 배포된 사이트의 공공데이터를 일주일에 한 번 새로 받는다 (재배포하면 빌드할 때 받는다)
+# 하루에 한 번 공공데이터를 받아 Releases의 'data'에 올리고, 사이트를 다시 배포한다.
+# 다 받지 못하면 아무것도 바꾸지 않는다. 사이트는 마지막으로 받은 자료로 계속 돈다.
 name: 공공데이터 갱신
 on:
   schedule:
-    - cron: "17 20 * * 0"   # 매주 월요일 05:17 (한국 시간)
+    - cron: "17 20 * * *"   # 매일 05:17 (한국 시간)
   workflow_dispatch:
-permissions: {}
+permissions:
+  contents: write           # Releases에 파일을 올린다
+concurrency: refresh-data
 jobs:
-  redeploy:
+  refresh:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 60
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 -m venv .venv && .venv/bin/pip install -q python-dotenv==1.2.4
+      - name: 공공데이터 받기 (최대 3번)
+        env:
+          DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
+        run: |
+          for attempt in 1 2 3; do
+            .venv/bin/python collect.py --strict && exit 0
+            echo "${attempt}번째 실패"
+            [ "$attempt" = 3 ] || sleep 300
+          done
+          exit 1
+      - name: Releases에 올리기
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          zip -j -q benefits-data.zip data/gov24_services.json data/bokjiro_services.json
+          gh release view data >/dev/null 2>&1 || gh release create data --target main --latest=false \
+            --title "혜택 데이터 (매일 자동 갱신)" \
+            --notes "사이트가 쓰는 공공데이터입니다. 출처: 행정안전부 대한민국 공공서비스(혜택) 정보, 한국사회보장정보원 중앙부처복지서비스·지자체복지서비스 (공공데이터포털)."
+          gh release upload data benefits-data.zip --clobber
       - name: 재배포 요청
         env:
           HOOK: ${{ secrets.VERCEL_DEPLOY_HOOK_URL }}
