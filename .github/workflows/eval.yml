@@ -1,4 +1,4 @@
-# 실제 AI로 이전 버전과 새 버전을 비교한다. 브랜치에 올릴 때는 연습용 문장만 풀고, 커밋 제목에 [평가]가 있으면 전체를 푼다.
+# 실제 AI로 이전 버전과 새 버전을 비교한다. 브랜치에 올릴 때는 연습용 문장만 풀고, 커밋 제목에 [평가], [평가 대화], [평가 말]이 있으면 전체나 그 부분을 푼다.
 name: 평가
 on:
   workflow_dispatch:
@@ -27,9 +27,12 @@ jobs:
         env:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          FULL: ${{ github.event_name != 'push' || contains(github.event.head_commit.message, '[평가]') }}
+          GROQ_MODEL: openai/gpt-oss-120b            # 한도가 끝나도 작은 모델이 섞이지 않게 한다
+          GROQ_FALLBACK_MODEL: openai/gpt-oss-120b
+          PART: ${{ contains(github.event.head_commit.message, '[평가 대화]') && 'talk' || contains(github.event.head_commit.message, '[평가 말]') && 'extraction' || '' }}
+          FULL: ${{ github.event_name != 'push' || contains(github.event.head_commit.message, '[평가') }}
         run: |
-          if [ "$FULL" != true ]; then .venv/bin/python eval/run_eval.py --dev; else .venv/bin/python eval/run_eval.py "$(realpath ../old)"; fi
+          if [ "$FULL" != true ]; then .venv/bin/python eval/run_eval.py --dev; else .venv/bin/python eval/run_eval.py "$(realpath ../old)" $PART; fi
       - name: 결과 출력
-        if: github.event_name != 'push' || contains(github.event.head_commit.message, '[평가]')
+        if: github.event_name != 'push' || contains(github.event.head_commit.message, '[평가')
         run: .venv/bin/python -c "import json;print('RESULT'+json.dumps(json.load(open('eval/results.json',encoding='utf-8'))))"
