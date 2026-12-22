@@ -18,6 +18,7 @@ import chatbot  # noqa: E402
 import conditions  # noqa: E402
 import limits  # noqa: E402
 import llm  # noqa: E402
+import questions  # noqa: E402
 import understand  # noqa: E402
 
 FIELDS = ("target", "region", "age", "status", "income")
@@ -55,22 +56,13 @@ def run_extraction(name: str = "extraction.json") -> list[dict]:
 
 
 # ---------- 대화 시나리오 ----------
-def reply_to(field: str, facts: dict, need: str) -> str | None:
-    """봇의 질문에 미리 적어 둔 사실로 답한다. 적어 둔 사실이 없으면 None(건너뛰기)."""
-    if field == "topic":
-        return need
-    if field == "age" and facts["age"]:
-        return f"{facts['age'][0]}살이요"
-    if field == "region" and facts["region"]:
-        return " ".join(facts["region"]).strip() + "요"
-    if field == "work":
-        known = [conditions.STATUS[name][1] for name in WORK if facts["status"].get(name)]
-        return f"{known[0]}이에요" if known else None
-    if field == "birth":
-        return "임신 중이에요" if facts["status"].get("pregnant") else "출산했어요" if facts["status"].get("newborn") else None
-    if field in facts["status"]:
-        return "네" if facts["status"][field] else "아니요"
-    return None
+def facts_for(field: str, facts: dict) -> dict | None:
+    """봇이 물은 것에 대해 미리 적어 둔 사실. 없으면 None(건너뛰기)."""
+    if field in ("age", "region"):
+        return {field: facts[field]} if facts[field] else None
+    names = {"work": WORK, "birth": ("pregnant", "newborn")}.get(field, (field,))
+    known = {name: facts["status"][name] for name in names if name in facts["status"]}
+    return {"status": known} if known else None
 
 
 def run_new(scenario: dict) -> dict:
@@ -84,10 +76,14 @@ def run_new(scenario: dict) -> dict:
             if not r["question"]:
                 break
             field, state = r["question"]["field"], r["state"]
-            answer = reply_to(field, scenario["facts"], scenario["first"])
-            talk.append(f"[{field}] {answer or '건너뛰기'}")
-            r = (chatbot.turn({"message": answer, "state": state, "asked": field}) if answer
-                 else chatbot.turn({"state": {**state, "skipped": [*state["skipped"], field]}}))
+            if field == "topic":                          # 무엇을 찾는지 물으면 첫마디를 다시 말한다
+                talk.append("[topic] 다시 말하기")
+                r = chatbot.turn({"message": scenario["first"], "state": state, "asked": field})
+                continue
+            known = facts_for(field, scenario["facts"])     # 버튼을 누르거나 조건을 고친 것과 같다 (AI를 부르지 않는다)
+            talk.append(f"[{field}] {json.dumps(known, ensure_ascii=False) if known else '건너뛰기'}")
+            change = known or {"skipped": [*state["skipped"], field]}
+            r = chatbot.turn({"state": questions.apply(state, change)})
     finally:
         chatbot._spoken_answer = written
     return {"id": scenario["id"], "first": keep(first), "last": keep(r), "answer": first["answer"], "talk": talk,
