@@ -34,6 +34,7 @@ SIDO_ALIASES = {
 }
 LOCAL_TYPES = {"시군구"}
 SIDO_TYPES = {"광역시도"}
+NATIONAL_TYPES = {"중앙행정기관", "공공기관"}      # 이름에 우연히 든 글자(국가유산청의 '산청')를 지역으로 보지 않는다
 
 
 def _grams(text: str) -> list[str]:
@@ -71,12 +72,13 @@ class GovIndex:
                 sido = it["org"]
             self._region.append((sido, sigungu))
 
-        # 공공기관·공기업·재단 등은 기관명에 지역이 들어 있다 (예: 인천도시공사) → 그 지역 사람에게만 해당
-        bases = {re.sub(r"(시|군|구)$", "", n.split()[-1]) for n in self._sigungu_names}
+        # 지방공기업·재단 등은 기관명에 지역이 들어 있다 (예: 인천도시공사) → 그 지역 사람에게만 해당
+        # '부천시'는 '부천'으로 찾고, '중구'처럼 한 글자만 남는 이름은 그대로 찾는다
+        bases = {name[:-1] if len(name) > 2 else name for n in self._sigungu_names if (name := n.split()[-1])}
         places = sorted({p for p in bases | set(SIDO_ALIASES) if len(p) >= 2}, key=len, reverse=True)
         place_re = re.compile("|".join(map(re.escape, places)))
         for it in items:                          # 이름에 지역이 든 기관 (예: 경기도의료원 → 경기)
-            it["places"] = [] if it["org_type"] in LOCAL_TYPES | SIDO_TYPES else sorted(set(place_re.findall(it["org"])))
+            it["places"] = [] if it["org_type"] in LOCAL_TYPES | SIDO_TYPES | NATIONAL_TYPES else sorted(set(place_re.findall(it["org"])))
 
         self.n = len(items)
         self.avgdl = sum(self.doc_len) / max(self.n, 1)

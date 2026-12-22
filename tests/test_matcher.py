@@ -74,13 +74,23 @@ class RankTests(unittest.TestCase):
         self.assertEqual(names(index, state(topic="장례비", names=["장제급여"])), ["장제급여"])
 
     def test_regional_institution_is_not_treated_as_national(self):
-        index = gov.GovIndex([item("월세 지원 도립", org="경기도의료원", org_type="공공기관", views=200000), item("월세 지원 전국"),
+        index = gov.GovIndex([item("월세 지원 도립", org="경기도의료원", org_type="지방출자_출연기관", views=200000), item("월세 지원 전국"),
                               local("부천 카드", "경기도 부천시"), *FILLER])
         self.assertEqual(names(index, state(topic="월세"))[0], "월세 지원 전국")
         self.assertEqual(names(index, state(topic="월세", region=["경기도", ""]))[0], "월세 지원 도립")
         busan = state(topic="월세", region=["부산광역시", ""])
         self.assertEqual(names(index, busan), ["월세 지원 전국", "월세 지원 도립"])       # 이름만으로는 확실하지 않아 빼지 않는다
         self.assertEqual(matcher.rank(index, busan)[1].judged["region"], "unknown")
+
+    def test_national_bodies_are_not_mistaken_for_a_region(self):
+        index = gov.GovIndex([local("축제", "경상남도 산청군"), item("문화재 관람", org="국가유산청"), item("진료", org="서울대학교병원", org_type="공공기관"),
+                              item("문화 강좌", org="산청문화재단", org_type="지방출자_출연기관")])
+        self.assertEqual([i["places"] for i in index.items], [[], [], [], ["산청"]])
+
+    def test_district_with_a_one_letter_name_is_found_in_an_institution(self):
+        index = gov.GovIndex([local("축제", "서울특별시 중구"), local("행사", "서울특별시 성동구"),
+                              item("체육시설", org="서울특별시중구시설관리공단", org_type="지방공기업"), item("주차장", org="성동구도시관리공단", org_type="지방공기업")])
+        self.assertEqual([i["places"] for i in index.items[2:]], [["서울", "중구"], ["성동"]])
 
     def test_wide_age_range_counts_less_than_a_targeted_one(self):
         index = gov.GovIndex([item("월세 지원 가", age=(18, 120), views=100000), item("월세 지원 나", age=(19, 34)), *FILLER])

@@ -10,6 +10,7 @@ import urllib.error
 import urllib.request
 
 MAX_OUTPUT_TOKENS = 400
+TIMEOUT = 20               # 초. 늦으면 기다리지 않고 다음 AI로 넘어간다
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
 
@@ -31,7 +32,7 @@ def _call_groq(api_key: str, model: str, messages: list[dict], max_tokens: int, 
     extra = {"reasoning_effort": "low"} if "gpt-oss" in model else {}  # 추론 토큰 절약
     if schema:                                                         # 정해진 칸을 모두 채운 JSON만 나오게 강제한다
         extra["response_format"] = {"type": "json_schema", "json_schema": {"name": "reply", "strict": True, "schema": schema}}
-    resp = Groq(api_key=api_key).chat.completions.create(
+    resp = Groq(api_key=api_key, max_retries=0, timeout=TIMEOUT).chat.completions.create(
         model=model, messages=messages, max_tokens=max_tokens, temperature=0.2, **extra)
     text = resp.choices[0].message.content
     if not text:
@@ -52,7 +53,7 @@ def _call_gemini(api_key: str, model: str, messages: list[dict], max_tokens: int
     req = urllib.request.Request(
         GEMINI_URL.format(model=model), data=json.dumps(body).encode("utf-8"),
         headers={"Content-Type": "application/json", "x-goog-api-key": api_key})
-    with urllib.request.urlopen(req, timeout=60) as resp:
+    with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
         data = json.load(resp)
     parts = data["candidates"][0]["content"]["parts"]
     text = "".join(p.get("text", "") for p in parts)

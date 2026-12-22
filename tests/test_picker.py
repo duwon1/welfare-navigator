@@ -31,11 +31,13 @@ def state(**values):
 
 class CandidateTests(unittest.TestCase):
     def test_pool_is_the_first_twenty(self):
-        self.assertEqual(picker.candidates(INDEX, HITS, state(region=["경기도", ""])), HITS[:20])
+        self.assertEqual(picker.candidates(INDEX, HITS), HITS[1:21])
 
-    def test_local_benefits_wait_until_the_region_is_known(self):
-        self.assertEqual(picker.candidates(INDEX, HITS, state()), HITS[1:21])
-        self.assertIn(HITS[0], picker.candidates(INDEX, HITS, state(region=["경기도", "부천시"])))
+    def test_local_benefits_wait_until_the_place_is_known(self):
+        for judged, kept in (({}, False), ({"region": "unknown"}, False), ({"region": "match"}, True)):      # 사는 곳을 모름, 시·도만 앎, 맞음
+            local = Hit(0, 100.0, judged)
+            with self.subTest(judged=judged):
+                self.assertEqual(local in picker.candidates(INDEX, [local, *HITS[1:]]), kept)
 
 
 class PickTests(unittest.TestCase):
@@ -60,7 +62,8 @@ class PickTests(unittest.TestCase):
         self.assertEqual((got.hits, got.text), ([], ""))
 
     def test_unusable_text_is_dropped_but_picks_stay(self):
-        for bad in ("받을 수 있습니다.", "매달 20만원이에요.", f"{NAMES[4]}도 있어요.", "", None):
+        for bad in ("받을 수 있습니다.", "매달 20만원이에요.", f"{NAMES[4]}도 있어요.", f"{NAMES[4].replace(' ', '')}도 있어요.", "", None,
+                    "받으실 수 있는 혜택을 골라 봤어요.", "지원받으실 수 있을 거예요."):
             with self.subTest(bad=bad):
                 got = self.pick([1], bad)
                 self.assertEqual((got.hits, got.text), ([POOL[0]], ""))
@@ -70,14 +73,29 @@ class PickTests(unittest.TestCase):
         self.assertEqual(self.pick([1, 2], text).text, text)
         self.assertEqual(self.pick([1], "월세 50만원이 부담되시는군요.", message="월세 50만원이 부담돼요").text, "월세 50만원이 부담되시는군요.")
 
+    def test_amount_is_not_allowed_just_because_the_age_has_the_same_number(self):
+        twenties = state(age=[20, 29])
+        for bad in ("매달 20만원씩 드려요.", "20 % 할인해요.", "20개월 동안 지원해요."):
+            with self.subTest(bad=bad):
+                self.assertEqual(self.pick([1], bad, st=twenties).text, "")
+        self.assertEqual(self.pick([1], "20대시군요. 골라 봤어요.", st=twenties).text, "20대시군요. 골라 봤어요.")
+
+    def test_telling_to_check_is_not_a_promise(self):
+        text = "받을 수 있는지는 공식 사이트에서 확인해 주세요."
+        self.assertEqual(self.pick([1], text).text, text)
+
     def test_unpicked_name_inside_a_picked_name_is_fine(self):
         index = gov.GovIndex([item(1, name="첫만남이용권 지원"), item(2, name="첫만남이용권")])
         chat = lambda *_, **__: ('{"picks": [1], "text": "첫만남이용권 지원이 있어요."}', 1, "fake")
         self.assertEqual(picker.pick(index, HITS[:2], state(), "", 2, "", chat).text, "첫만남이용권 지원이 있어요.")
 
-    def test_question_is_always_asked(self):
-        self.assertEqual(self.pick([1], "골랐어요.", question="어디에 사세요?").text, "골랐어요.\n어디에 사세요?")
-        self.assertEqual(self.pick([1], "골랐어요. 사시는 곳이 어디세요?", question="어디에 사세요?").text, "골랐어요. 사시는 곳이 어디세요?")
+    def test_only_the_question_of_the_buttons_is_asked(self):
+        for said, expected in (("골랐어요.", "골랐어요.\n무주택이세요?"), ("많이 부담되시죠? 골랐어요.", "많이 부담되시죠? 골랐어요.\n무주택이세요?"),
+                               ("골랐어요. 혼자 사세요?", "골랐어요.\n무주택이세요?"), ("혼자 사세요?", "")):
+            with self.subTest(said=said):
+                self.assertEqual(self.pick([1], said, question="무주택이세요?").text, expected)
+        self.assertNotIn("무주택이세요?", self.sent)
+        self.assertEqual(self.pick([1], "골랐어요. 혼자 사세요?").text, "골랐어요.")
 
     def test_unreadable_reply_is_unavailable(self):
         for bad in ("엉뚱한 말", '{"picks": "1", "text": "골랐어요."}', '{"text": "골랐어요."}', "[1]"):

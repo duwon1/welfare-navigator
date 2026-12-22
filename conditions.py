@@ -106,7 +106,9 @@ def judge_region(item: dict, state: dict) -> str:
         if not places:
             return "open"
         # 기관 이름으로 짐작한 지역이라 틀릴 수 있다 → 맞지 않아도 빼지 않고 확인 필요로 둔다
-        near = any(SIDO_ALIASES.get(p) == mine_sido or (mine_sigungu and mine_sigungu.startswith(p)) for p in places)
+        sidos, cities = ({p for p in places if (p in SIDO_ALIASES) is is_sido} for is_sido in (True, False))
+        near = ((not sidos or any(SIDO_ALIASES[p] == mine_sido for p in sidos))
+                and (not cities or any(mine_sigungu.startswith(p) for p in cities)))
         return "match" if near else "unknown"
     sido, _, sigungu = item["org"].partition(" ")
     if sido != mine_sido:

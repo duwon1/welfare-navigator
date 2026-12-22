@@ -60,7 +60,7 @@ class TurnTests(TurnBase):
     def test_first_message_already_shows_benefits_and_one_question(self):
         r = self.turn({"message": "월세가 부담돼요"}, self.MONTHLY, picked(1, 2, 3, text="월세 지원을 찾았어요. 나이가 어떻게 되세요?"))
         self.assertEqual((r["mode"], len(r["hits"]), r["total"], r["tokens"]), ("ai", 3, 13, 90))
-        self.assertEqual(r["answer"], "월세 지원을 찾았어요. 나이가 어떻게 되세요?")
+        self.assertEqual(r["answer"], "월세 지원을 찾았어요.\n" + chatbot.QUESTION_TEXT["age"])
         self.assertEqual(r["question"]["field"], "age")
         self.assertTrue(r["question"]["options"])
         self.assertEqual((r["state"]["topic"], r["state"]["asked"]), ("월세", 1))
@@ -161,6 +161,36 @@ class TurnTests(TurnBase):
     def test_choosing_another_topic_clears_old_scheme_names(self):
         for option in chatbot.questions.OPTIONS["topic"]:
             self.assertEqual(option["set"]["names"], [])
+
+    def test_typed_city_is_matched_to_the_official_name(self):
+        for typed in ("부천", "부천시 원미구", "부천시"):
+            with self.subTest(typed=typed):
+                r = self.turn({"state": state(topic="월세", region=["경기도", typed])}, picked(1))
+                self.assertEqual((r["state"]["region"], r["notices"]), (["경기도", "부천시"], []))
+                cache._store.clear()
+        r = self.turn({"state": state(topic="월세", region=["경기도", "없는동네"])}, picked(1))
+        self.assertEqual((r["state"]["region"], r["notices"]), (["경기도", ""], ["‘없는동네’ 지역을 찾지 못해 경기도로 찾았어요."]))
+
+    def test_thanks_after_a_search_is_not_a_failed_search(self):
+        before = state(topic="월세", age=[28, 28])
+        r = self.turn({"message": "고마워요", "state": before}, understood(intent="other"))
+        self.assertEqual((r["state"], r["question"], self.ai.call_count), (before, None, 1))
+        self.assertIn("편하게 말씀해 주세요", r["answer"])
+        self.assertNotIn("찾지 못했어요", r["answer"])
+
+    def test_questions_about_family_say_whose_answer_is_needed(self):
+        r = self.turn({"state": state(topic="월세", target="parent")}, picked(1))
+        self.assertEqual((r["question"]["field"], r["question"]["text"]), ("age", "부모님 기준으로 알려 주세요. " + chatbot.QUESTION_TEXT["age"]))
+        self.assertTrue(r["answer"].endswith(r["question"]["text"]))
+
+    def test_detail_answer_may_describe_the_benefit(self):
+        def detail(text):
+            cache._store.clear()
+            return self.turn({"message": "뭘 줘요?", "state": state(topic="월세"), "shown": ["y1"]}, understood(intent="detail"), (text, 20, "m"))["answer"]
+        for fine in ("월세를 지원받을 수 있습니다.", "무주택 청년이 대상입니다."):
+            self.assertEqual(detail(fine), fine)
+        for bad in ("고객님은 받으실 수 있어요.", "자격이 됩니다.", "매달 20만원을 줘요."):
+            self.assertEqual(detail(bad), chatbot.SEE_CARD)
 
     def test_greeting_asks_what_to_find(self):
         r = self.turn({"message": "안녕하세요"}, understood(intent="other"))
@@ -298,6 +328,16 @@ class LLMTests(unittest.TestCase):
         config = json.loads(urlopen.call_args.args[0].data)["generationConfig"]
         self.assertEqual(result, ("{}", 7))
         self.assertEqual(config, {"maxOutputTokens": 100, "responseFormat": {"text": {"mimeType": "APPLICATION_JSON", "schema": schema}}})
+
+    def test_a_slow_provider_does_not_keep_the_visitor_waiting(self):
+        import groq
+        with mock.patch.object(groq, "Groq") as client, self.assertRaises(Exception):
+            client.return_value.chat.completions.create.side_effect = RuntimeError("429")
+            llm._call_groq("k", "m", [], 10, None)
+        self.assertEqual(client.call_args.kwargs, {"api_key": "k", "max_retries": 0, "timeout": llm.TIMEOUT})
+        with mock.patch.object(llm.urllib.request, "urlopen", side_effect=TimeoutError) as urlopen, self.assertRaises(TimeoutError):
+            llm._call_gemini("k", "m", [], 10, None)
+        self.assertEqual((urlopen.call_args.kwargs["timeout"], llm.TIMEOUT), (20, 20))
 
     def test_error_message_tells_the_status_code(self):
         error = llm.urllib.error.HTTPError("https://x", 429, "too many", {}, None)

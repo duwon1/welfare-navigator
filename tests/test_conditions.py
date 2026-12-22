@@ -77,6 +77,16 @@ class RegionTests(unittest.TestCase):
             with self.subTest(mine=mine, org=org):
                 self.assertEqual(conditions.judge(item(org=org, org_type=kind), state(region=mine)), {"region": expected})
 
+    def test_institution_of_another_city_in_the_same_province_is_not_a_match(self):
+        for mine, places, expected in (
+            (["서울특별시", "마포구"], ["강동", "서울"], "unknown"), (["서울특별시", "강동구"], ["강동", "서울"], "match"),
+            (["서울특별시", ""], ["강동", "서울"], "unknown"), (["서울특별시", "마포구"], ["서울"], "match"),
+            (["서울특별시", "강서구"], ["강서", "부산"], "unknown"), (["경기도", "부천시"], ["부천"], "match"),
+        ):
+            with self.subTest(mine=mine, places=places):
+                institution = {**item(org="기관", org_type="지방공기업"), "places": places}
+                self.assertEqual(conditions.judge(institution, state(region=mine)), {"region": expected})
+
 
 class CleanStateTests(unittest.TestCase):
     EMPTY = {"target": "me", "region": None, "age": None, "status": {}, "income": None, "topic": "", "terms": [], "names": [],

@@ -226,6 +226,7 @@ async function ask(body, say) {
   $('examples').hidden = true;
   const mine = addMessage('user', say);
   const data = await request(body.message ? { message: body.message, state, asked, shown } : body);
+  if (body.message && (!data || data.mode === 'unavailable') && !input.value) input.value = body.message;      // 다시 적지 않게 돌려준다
   if (!data) { drawBar(); toBottom(); return; }
   if (data.mode === 'unavailable') { addMessage('bot', data.answer); drawBar(); toBottom(); return; }      // 조건과 버튼은 그대로 둔다
   document.querySelectorAll('.answers').forEach(b => b.remove());      // 지난 질문의 버튼은 없앤다

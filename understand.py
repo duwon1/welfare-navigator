@@ -93,7 +93,7 @@ def _squash(text: str) -> str:
     return re.sub(r"\s+", "", text)
 
 
-def _resolve_region(index, text: str, state: dict) -> list[str] | None:
+def resolve_region(index, text: str, state: dict) -> list[str] | None:
     """말한 지역을 [시·도, 시·군·구]로 바꾼다. '중구'처럼 여러 곳에 있으면 이미 아는 시·도 안에서만 찾는다."""
     sido, sigungu = index.regions_in(text)
     places = {tuple(r) for r in index._region if r[1] in sigungu}
@@ -109,7 +109,7 @@ def _resolve_region(index, text: str, state: dict) -> list[str] | None:
 def _with_fact(index, state: dict, name: str, value) -> dict | None:
     """조건 하나를 더한 상태. 쓸 수 없는 값이면 None."""
     if name == "region":
-        value = _resolve_region(index, value, state) if isinstance(value, str) else None
+        value = resolve_region(index, value, state) if isinstance(value, str) else None
     if name == "age" and isinstance(value, dict):
         value = [value.get("low"), value.get("high")]
     if name in ("region", "age", "income"):
