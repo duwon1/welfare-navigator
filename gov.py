@@ -131,10 +131,9 @@ class GovIndex:
         return ""
 
     # ---------- 검색 ----------
-    def search(self, query: str, top_k: int = 3) -> list[dict]:
-        """상위 항목을 반환한다. 각 항목에 _score(점수), _cov(질문 글자 중 일치한 비율)를 붙인다."""
+    def scores(self, query: str) -> dict[int, tuple[float, float]]:
+        """혜택 번호 → (내용 점수, 질문 글자 중 일치한 비율). 지역은 점수에 넣지 않는다."""
         q_sido, q_sigungu = self.regions_in(query)
-        q_places = set(self._place_re.findall(re.sub(r"\s+", "", query)))
         cleaned = _FILLER.sub(" ", query)
         # 지역명은 '지역 가중치'로 따로 반영하므로 내용 검색어에서는 뺀다 (안 빼면 전국 혜택의 일치율이 깎인다)
         for name in list(q_sigungu) + list(SIDO_ALIASES) + list(q_sido):
@@ -144,7 +143,7 @@ class GovIndex:
         q_grams = list(dict.fromkeys(_grams(cleaned)))
         q_grams = [g for g in q_grams if g in self.idf]
         if not q_grams:
-            return []
+            return {}
         total_idf = sum(self.idf[g] for g in q_grams)
 
         score: dict[int, float] = defaultdict(float)
@@ -155,9 +154,16 @@ class GovIndex:
                 norm = tf + K1 * (1 - B + B * self.doc_len[idx] / self.avgdl)
                 score[idx] += idf * tf * (K1 + 1) / norm
                 matched[idx] += idf
+        return {idx: (s, matched[idx] / total_idf) for idx, s in score.items()}
+
+    def search(self, query: str, top_k: int = 3) -> list[dict]:
+        """상위 항목을 반환한다. 각 항목에 _score(점수), _cov(질문 글자 중 일치한 비율)를 붙인다."""
+        q_sido, q_sigungu = self.regions_in(query)
+        q_places = set(self._place_re.findall(re.sub(r"\s+", "", query)))
+        found = self.scores(query)
 
         ranked = []
-        for idx, s in score.items():
+        for idx, (s, _) in found.items():
             s *= self._region_factor(idx, q_sido, q_sigungu, q_places)
             # 사람들이 많이 조회한 혜택에 아주 약한 가산점 (동점 정리용)
             s *= 1 + min(self.items[idx]["views"], 200000) / 4_000_000
@@ -168,7 +174,7 @@ class GovIndex:
         for s, idx in ranked[:top_k]:
             item = dict(self.items[idx])
             item["_score"] = round(s, 2)
-            item["_cov"] = round(matched[idx] / total_idf, 2)
+            item["_cov"] = round(found[idx][1], 2)
             out.append(item)
         return out
 
