@@ -36,13 +36,18 @@
 ├─ collect.py            # 공공데이터포털 API 3개 수집
 ├─ llm.py                # Groq·Gemini 호출, 모델 전환
 ├─ cache.py              # 응답 캐시 (1시간)
+├─ limits.py             # AI 사용 제한 (체험 코드, 하루 횟수)
+├─ privacy.py            # 주민등록번호 가리기
 ├─ data/benefits.json    # 혜택 샘플 데이터 (34개)
 ├─ templates/index.html  # 채팅 화면
 ├─ static/style.css
 ├─ tests/test_chatbot.py # 챗봇 자동 테스트 (AI는 가짜로 대체, 키 불필요)
 ├─ tests/test_app.py     # 서버 시작·키 확인·공공데이터 갱신 테스트 (실제 API 호출 없음)
 ├─ screenshots/          # 실행 화면 (README용)
+├─ tests/test_limits.py  # AI 사용 제한·개인정보 테스트
+├─ tests/test_collect.py # 데이터 받기 실패 판정 테스트
 ├─ requirements.txt
+├─ vercel.json           # Vercel 배포 설정
 ├─ .env.example          # API 키 설정 예시 (.env 로 복사해서 사용)
 ├─ .gitignore            # .env, 받아 온 공공데이터 제외
 └─ PLAN.md               # 설계 메모
@@ -92,11 +97,28 @@ python app.py
 - 인증키가 틀렸거나 받기에 실패해도 서버는 켜지며, 이전에 받은 데이터나 샘플 34건으로 동작합니다.
 - `python collect.py`로 직접 받을 수도 있습니다.
 
+## 배포 (Vercel)
+보여 주기 위한 배포라서, 트래픽과 AI 한도가 낭비되지 않게 막아 두었습니다.
+
+| 막는 것 | 방법 |
+|---|---|
+| 모르는 사람의 AI 사용 | 체험 링크(`주소/#demo=코드`)로 들어온 사람만 AI 답변, 나머지는 검색 결과만 |
+| 한 사람이 계속 누르기 | IP당 1분 20회 |
+| 하루 총 사용 | AI를 쓰는 대화 하루 50회 (서버가 나뉘면 각각 세므로 대략적인 상한) |
+| 큰 요청, 검색 로봇 | 64KB 초과 거절, `noindex`와 `robots.txt` |
+
+1. Vercel에서 이 저장소를 연결합니다.
+2. 환경 변수에 `DATA_GO_KR_KEY`, `GROQ_API_KEY` 또는 `GEMINI_API_KEY`, `DEMO_CODE`를 넣습니다. AI 키는 결제가 연결되지 않은 것을 권합니다.
+3. 공공데이터는 빌드할 때 받습니다. 다 받지 못하면 빌드가 실패하고 이전 버전이 유지됩니다.
+4. Vercel의 Deploy Hook 주소를 GitHub secret `VERCEL_DEPLOY_HOOK_URL`에 넣으면 일주일에 한 번 데이터를 새로 받습니다.
+
+`DEMO_CODE`를 넣지 않으면 공개 주소에서는 AI가 꺼집니다. PC에서 실행할 때는 코드가 필요 없습니다.
+
 ## 테스트
 ```bash
 python -m unittest discover -s tests -v
 ```
-검색 정확도, 오탐 방지, 한도 초과 대체 동작, 캐시, 후속 질문, 자격 문구, 입력·기록 제한, Groq·Gemini 키 처리, 되묻기, 필수 키 확인, 공공데이터 갱신(켤 때·하루 1회)과 실패 처리 등 44개를 확인합니다. 모두 실제 API 없이 돌아가며 키가 필요 없습니다.
+검색 정확도, 오탐 방지, 한도 초과 대체 동작, 캐시, 후속 질문, 자격 문구, 입력·기록 제한, Groq·Gemini 키 처리, 되묻기, 필수 키 확인, 공공데이터 갱신(켤 때·하루 1회)과 실패 처리 등 72개를 확인합니다. 모두 실제 API 없이 돌아가며 키가 필요 없습니다.
 
 ## 동작 흐름도 (Flowchart)
 **질문 처리**
