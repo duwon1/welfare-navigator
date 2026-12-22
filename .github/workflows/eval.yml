@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [feat/guided-chat]
-    paths: ["understand.py", "llm.py", "eval/dev.json", "eval/run_eval.py"]
+    paths: ["understand.py", "llm.py", "eval/dev.json", "eval/scenarios2.json", "eval/run_eval.py"]
 permissions:
   contents: read
 concurrency: eval
@@ -21,8 +21,11 @@ jobs:
       - run: .venv/bin/python fetch_data.py
       - name: 이전 버전 꺼내기
         run: |
-          mkdir ../old && git archive a835e3d | tar -x -C ../old
-          cp data/*.json ../old/data/
+          for version in old:a835e3d current:9fe571c; do      # 맨 처음 버전과, AI가 고르기 전 버전
+            folder=../${version%%:*}
+            mkdir "$folder" && git archive "${version##*:}" | tar -x -C "$folder"
+            mkdir -p "$folder/data" && cp data/*.json "$folder/data/"
+          done
       - name: 평가
         env:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
@@ -33,7 +36,7 @@ jobs:
           if [ "$FULL" != true ]; then
             echo "== Gemini"; GROQ_API_KEY= .venv/bin/python eval/run_eval.py --dev
             echo "== Groq"; GEMINI_API_KEY= .venv/bin/python eval/run_eval.py --dev      # 모델이 섞이지 않게 따로 잰다
-          else GROQ_API_KEY= .venv/bin/python eval/run_eval.py "$(realpath ../old)" $PART; fi
+          else .venv/bin/python eval/run_eval.py "$(realpath ../old)" "$(realpath ../current)" $PART; fi
       - name: 결과 출력
         if: github.event_name != 'push' || contains(github.event.head_commit.message, '[평가')
         run: .venv/bin/python -c "import json;print('RESULT'+json.dumps(json.load(open('eval/results.json',encoding='utf-8'))))"
