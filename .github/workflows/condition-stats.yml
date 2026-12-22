@@ -18,6 +18,6 @@ jobs:
       - name: 전체 데이터 받기
         env:
           DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
-        run: .venv/bin/python collect.py --strict
+        run: .venv/bin/python collect.py   # 복지로가 막혀도 정부24로 확인한다
       - name: 흐름 확인
         run: .venv/bin/python tools/try_flow.py
