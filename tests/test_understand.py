@@ -99,6 +99,9 @@ class ParseTests(unittest.TestCase):
         kept = self.parse("저는 40살이에요", {"topic": "없음", "names": ["엉뚱한 제도"]}, before=new).state
         self.assertEqual(kept["names"], ["장제급여"])
         self.assertEqual((new["need"], kept["need"]), ("장례 치를 돈이 없어요", "장례 치를 돈이 없어요"))      # 찾는 것이 바뀔 때만 바꾼다
+        moved = self.parse("서울로 이사했어요", {"topic": "없음", "region": {"value": "서울", "quote": "서울"}}, before={**new, "region": BUCHEON})
+        self.assertEqual((moved.state["region"][0], moved.state["topic"], moved.state["need"]), ("서울특별시", "장례비", ""))      # 옛 문장에 옛 조건이 들어 있을 수 있다
+        self.assertEqual(self.parse("어머니 거요", {"target": {"value": "parent", "quote": "어머니"}}, before=new).state["need"], "")
         self.assertEqual(self.parse("어머니 거요", {"target": {"value": "parent", "quote": "어머니"}}, before=new).state["names"], ["장제급여"])
 
     def test_detail_question_about_shown_cards_changes_nothing(self):

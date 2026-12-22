@@ -46,6 +46,15 @@ function without(base, field) {
   if (field in next.status) delete next.status[field]; else next[field] = null;
   return next;
 }
+/* 알던 조건을 바꾸거나 지웠는가? 그러면 앞에서 한 말(need)에 옛 조건이 들어 있을 수 있어 버린다. conditions.py 의 contradicts 와 같은 규칙이다 */
+function contradicts(before, after) {
+  const { region, age, income } = before, r = after.region, a = after.age;
+  return before.target !== after.target
+    || !!region && (!r || region[0] !== r[0] || !!region[1] && region[1] !== r[1])
+    || !!age && (!a || a[0] < age[0] || a[1] > age[1])
+    || !!income && income !== after.income
+    || Object.entries(before.status).some(([name, yes]) => after.status[name] !== yes);
+}
 const ageText = ([low, high]) => low === high ? `${low}세` : high >= 120 ? `${low}세 이상` : low === 0 ? `${high}세 이하` : `${low}~${high}세`;
 
 /* ---------- 조건 줄 ---------- */
@@ -68,7 +77,7 @@ function drawBar() {
 }
 $('target').addEventListener('change', e => {
   const target = e.target.value;
-  ask({ state: { ...EMPTY, target, region: state.region, topic: state.topic, terms: state.terms, names: state.names, need: state.need } }, `${CONFIG.targets[target]}의 혜택 찾기`);
+  ask({ state: { ...EMPTY, target, region: state.region, topic: state.topic, terms: state.terms, names: state.names } }, `${CONFIG.targets[target]}의 혜택 찾기`);
 });
 $('restart').addEventListener('click', () => {
   if (busy) return;
@@ -300,6 +309,7 @@ async function request(body) {
 /* body: {message} 또는 {state}. say: 사용자가 한 말이나 누른 것. mine: 다시 시도할 때 이미 화면에 있는 말 */
 async function ask(body, say, mine) {
   if (busy) { drawBar(); return; }
+  if (body.state && contradicts(state, body.state)) body = { state: { ...body.state, need: '' } };
   started = true;
   mine = mine || addMessage('user', say);
   place();

@@ -82,6 +82,13 @@ class PrivacyTests(Base):
             chatbot.turn({"message": "아기가 태어났어요 900101-1234567", "state": {"topic": "900101-1234567", "need": "900101-1234567"}})
         chat.assert_called()
         self.assertNotIn("1234567", str(chat.call_args_list))
+        item = {"id": "1", "name": "월세 지원", "summary": "월세", "target": "", "benefit": "월세", "how_to_apply": "", "deadline": "", "org": "국토교통부",
+                "org_type": "중앙행정기관", "category": "", "user_type": "", "support_type": "현금", "phone": "", "link": "", "views": 0, "cond": None}
+        with env(), mock.patch.object(chatbot, "_gov", gov.GovIndex([item], "2026-12-22")), \
+                mock.patch.object(chatbot.llm, "chat", side_effect=chatbot.llm.LLMUnavailable("x")) as chat:      # 버튼: 처음에 한 말을 다시 보낸다
+            chatbot.turn({"state": {"topic": "월세", "need": "월세가 부담돼요 900101-1234567"}})
+        self.assertIn("월세가 부담돼요", str(chat.call_args_list))
+        self.assertNotIn("1234567", str(chat.call_args_list))
 
 
 if __name__ == "__main__":

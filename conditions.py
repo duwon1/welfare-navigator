@@ -44,7 +44,7 @@ ANYONE = {"JA0322", "JA0410"}            # '해당사항없음' = 이 묶음의 
 COMMON = {STATUS[name][0] for name in ("job_seeking", "employee", "college", "single_household", "no_house", "many_children")}
 INCOME_CODES = ["JA0201", "JA0202", "JA0203", "JA0204", "JA0205"]
 QUESTION_FIELDS = {"topic", "region", "age", "work", "birth", "single_household", "no_house", "many_children"}
-MAX_TOPIC, MAX_TERMS, MAX_NAMES, MAX_WORD, MAX_NEED = 100, 3, 5, 20, 200
+MAX_TOPIC, MAX_TERMS, MAX_NAMES, MAX_WORD, MAX_NEED = 100, 3, 5, 20, 300
 _BIRTH_RE = re.compile(r"임신|임산부|출산|출생|태어|신생아|육아|보육|영아|아기|산모|난임")
 
 
@@ -77,6 +77,17 @@ def clean_state(raw: object) -> dict:
         "skipped": [s for s in dict.fromkeys(_strings(raw.get("skipped"))) if s in QUESTION_FIELDS],
         "asked": raw["asked"] if _is_int(raw.get("asked"), 0, 100) else 0,
     }
+
+
+def contradicts(before: dict, after: dict) -> bool:
+    """알던 조건을 바꾸거나 지웠는가? 그러면 앞에서 한 말에 옛 조건이 들어 있을 수 있다. 새로 더하거나 더 자세해진 것은 괜찮다.
+    화면의 chat.js 에도 같은 규칙이 있다."""
+    region, new_region, age, new_age = before["region"], after["region"], before["age"], after["age"]
+    return bool(before["target"] != after["target"]
+                or (region and (not new_region or region[0] != new_region[0] or (region[1] and region[1] != new_region[1])))
+                or (age and (not new_age or new_age[0] < age[0] or new_age[1] > age[1]))
+                or (before["income"] and before["income"] != after["income"])
+                or any(after["status"].get(name) != yes for name, yes in before["status"].items()))
 
 
 def about_birth(state: dict) -> bool:

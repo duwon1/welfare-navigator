@@ -110,8 +110,9 @@ def pick(index, pool: list[Hit], state: dict, message: str, total: int, question
     picked = [names[i] for i in chosen]
     text = answer["text"].strip() if isinstance(answer.get("text"), str) else ""
     text = re.sub(r"[^.!?\n]*\?$", "", text).strip()          # AI가 따로 물은 마지막 질문은 지운다
-    # 후보 글의 금액이 문장에 들어오지 않게, 숫자는 상황과 고른 이름에 있는 것만 허용한다
-    if (not chosen or not is_safe(text, f"{situation}\n{picked}\n{len(chosen)}개")
+    # 후보 글의 금액이 문장에 들어오지 않게, 숫자는 상황(앞에서 한 말은 빼고)과 고른 이름에 있는 것만 허용한다
+    now = _situation({**state, "need": ""}, message, total)
+    if (not chosen or not is_safe(text, f"{now}\n{picked}\n{len(chosen)}개")
             or _mentions_unpicked(text, picked, [n for i, n in enumerate(names) if i not in chosen])):
         text = ""
     elif question:

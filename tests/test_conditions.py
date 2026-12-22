@@ -88,6 +88,23 @@ class RegionTests(unittest.TestCase):
                 self.assertEqual(conditions.judge(institution, state(region=mine)), {"region": expected})
 
 
+class ContradictTests(unittest.TestCase):
+    """처음에 한 말이 지금 조건과 어긋나게 됐는가?"""
+    BEFORE = dict(region=["경기도", "부천시"], age=[28, 28], income=2, status={"job_seeking": True})
+
+    def test_changing_or_removing_what_was_known(self):
+        before = state(**self.BEFORE)
+        for change in ({"target": "parent"}, {"region": ["서울특별시", ""]}, {"region": ["경기도", "수원시"]}, {"region": ["경기도", ""]}, {"region": None},
+                       {"age": [45, 45]}, {"age": [20, 29]}, {"age": None}, {"income": 3}, {"income": None}, {"status": {}}, {"status": {"job_seeking": False}}):
+            with self.subTest(change=change):
+                self.assertTrue(conditions.contradicts(before, state(**{**self.BEFORE, **change})))
+
+    def test_adding_or_narrowing_is_fine(self):
+        self.assertFalse(conditions.contradicts(state(), state(**self.BEFORE)))
+        self.assertFalse(conditions.contradicts(state(region=["경기도", ""], age=[20, 29]), state(region=["경기도", "부천시"], age=[28, 28])))
+        self.assertFalse(conditions.contradicts(state(**self.BEFORE), state(**{**self.BEFORE, "status": {"job_seeking": True, "no_house": True}}, topic="월세")))
+
+
 class CleanStateTests(unittest.TestCase):
     EMPTY = {"target": "me", "region": None, "age": None, "status": {}, "income": None, "topic": "", "terms": [], "names": [], "need": "",
              "skipped": [], "asked": 0}

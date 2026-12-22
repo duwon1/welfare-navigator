@@ -126,6 +126,8 @@ class PickTests(unittest.TestCase):
         said = state(need="집주인이 전세금을 안 돌려줘요")
         self.pick([1], "골랐어요.", message="", st=said)
         self.assertIn("[사용자의 말] 집주인이 전세금을 안 돌려줘요", self.sent)
+        for bad in ("월세 50만원을 지원하는 혜택이에요.", "28살이신 분께 도움이 될 거예요."):      # 앞에서 한 말의 숫자는 자료에 있는 숫자가 아니다
+            self.assertEqual(self.pick([1], bad, message="", st=state(need="28살인데 월세 50만원이 부담돼요")).text, "")
         self.pick([1], "골랐어요.", message="인천 살아요", st=said)
         self.assertIn("[사용자의 말] 집주인이 전세금을 안 돌려줘요 / 인천 살아요", self.sent)
         self.pick([1], "골랐어요.", message="집주인이 전세금을 안 돌려줘요", st=said)

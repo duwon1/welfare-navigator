@@ -123,7 +123,7 @@ def _with_fact(index, state: dict, name: str, value) -> dict | None:
 def _change_target(state: dict, target: str) -> dict:
     """대상을 바꾸면 지역과 찾는 내용만 남긴다."""
     return conditions.clean_state({"target": target, "region": state["region"], "topic": state["topic"],
-                                   "terms": state["terms"], "names": state["names"], "need": state["need"]})
+                                   "terms": state["terms"], "names": state["names"]})
 
 
 def without(state: dict, name: str) -> dict:
@@ -174,6 +174,8 @@ def parse(index, message: str, state: dict, asked: str | None, chat, shown: bool
             dropped.append(name)
         else:
             new = changed
+    if conditions.contradicts(state, new):
+        new = {**new, "need": ""}
     topic = reply.get("topic")
     if isinstance(topic, str) and topic.strip(" .") not in ("", "없음"):
         new = {**new, "topic": topic, "terms": _list(reply.get("terms")), "names": _list(reply.get("names")), "need": message}
