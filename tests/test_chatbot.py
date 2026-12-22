@@ -101,16 +101,6 @@ class TurnTests(TurnBase):
         self.assertNotIn("월세 지원 청년 2", sent)
         self.assertEqual((r["hits"], r["question"], r["state"]), ([], None, state(topic="월세")))
 
-    def test_detail_question_without_ai(self):
-        r = self.turn({"message": "그건 어디서 신청해?", "state": state(topic="월세"), "shown": ["y1", "없는번호"]}, use_ai=False)
-        self.assertIn("주민센터 방문", r["answer"])
-        self.assertEqual(self.ai.call_count, 0)
-
-    def test_detail_question_with_other_words_without_ai(self):
-        before = state(topic="월세")
-        r = self.turn({"message": "이거 서류는 뭐가 필요해요?", "state": before, "shown": ["y1"]}, use_ai=False)
-        self.assertEqual((r["state"], r["hits"]), (before, []))
-
     def test_no_result_says_which_condition_to_remove(self):
         r = self.turn({"state": state(topic="월세", age=[50, 50])})
         self.assertEqual((r["total"], r["hits"]), (0, []))
@@ -164,10 +154,32 @@ class ReplyGuardTests(TurnBase):
         self.assertTrue(r["answer"].startswith("월세 지원 13개를 찾았어요."))
         self.assertIn("?", r["answer"])
 
-    def test_ai_failure_uses_prepared_sentence(self):
-        r = self.turn({"message": "월세"}, llm.LLMUnavailable("한도"), llm.LLMUnavailable("한도"))
-        self.assertEqual((r["mode"], r["total"]), ("rules", 13))
-        self.assertIn("13개", r["answer"])
+    def test_failure_while_writing_keeps_the_results(self):
+        r = self.turn({"message": "월세"}, TurnTests.MONTHLY, llm.LLMUnavailable("한도"))
+        self.assertEqual((len(r["hits"]), r["total"]), (4, 13))
+
+
+class AiRequiredTests(TurnBase):
+    """AI 서비스이므로 AI를 못 쓰면 흉내 내지 않고 안내만 한다."""
+
+    def test_visitor_without_the_code_only_gets_guidance(self):
+        before = state(topic="월세")
+        for data in ({"message": "월세"}, {"state": before}, {}):
+            with self.subTest(data=data):
+                r = self.turn(data, use_ai=False)
+                self.assertEqual((r["mode"], r["hits"], r["question"], self.ai.call_count), ("unavailable", [], None, 0))
+                self.assertIn("체험 링크", r["answer"])
+
+    def test_ai_failure_only_gives_guidance_and_keeps_the_state(self):
+        before = state(topic="문화", age=[28, 28])
+        r = self.turn({"message": "월세", "state": before}, llm.LLMUnavailable("한도"))
+        self.assertEqual((r["mode"], r["hits"], r["state"]), ("unavailable", [], before))
+        self.assertIn("다시", r["answer"])
+
+    def test_unclear_reply_asks_to_say_it_again(self):
+        r = self.turn({"message": "월세"}, ("엉뚱한 말", 5, "m"))
+        self.assertEqual((r["mode"], r["hits"]), ("unavailable", []))
+        self.assertIn("다시 한번", r["answer"])
 
 
 class CacheTests(TurnBase):
@@ -185,11 +197,11 @@ class CacheTests(TurnBase):
 class SampleDataTests(unittest.TestCase):
     def test_samples_are_used_only_without_public_data(self):
         with mock.patch.object(chatbot, "_gov", None):
-            r = chatbot.turn({"state": state(topic="등록금")}, use_ai=False)
+            r = chatbot.turn({"state": state(topic="등록금")})
         self.assertTrue(any("장학금" in h["name"] for h in r["hits"]))
         self.assertTrue(all(h["link"].startswith("https://") for h in r["hits"]))
         with mock.patch.object(chatbot, "_gov", gov.GovIndex(ITEMS)):
-            self.assertEqual(chatbot.turn({"state": state(topic="등록금")}, use_ai=False)["total"], 0)
+            self.assertEqual(chatbot.turn({"state": state(topic="등록금")})["total"], 0)
 
 
 class BadInputTests(TurnBase):
@@ -197,7 +209,7 @@ class BadInputTests(TurnBase):
         for data in ({"message": 5}, {"state": "x"}, {"message": "월세", "shown": "y1"}, {"shown": [1, {}], "message": "그건 뭐야"},
                      {"offset": -3}, {"offset": "4"}, {"offset": 10**9, "state": state(topic="월세")}, {"asked": []}, {}):
             with self.subTest(data=data):
-                self.assertIn("answer", self.turn(data, use_ai=False))
+                self.assertIn("answer", self.turn(data, *[understood()] * 2))
 
     def test_long_message_is_cut(self):
         self.turn({"message": "월" * 5000}, understood(topic="월세"), ("찾았어요.", 5, "m"))

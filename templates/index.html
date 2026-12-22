@@ -21,119 +21,59 @@
 
   <main class="wrap">
     <section class="chat">
+      <div class="bar" aria-label="찾는 조건">
+        <label class="who">대상 <select id="target">{% for value, label in config.targets.items() %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select></label>
+        <div id="conditions" class="conditions"></div>
+        <button type="button" class="chip" id="add">+ 조건 추가</button>
+        <button type="button" class="chip" id="restart">처음부터</button>
+      </div>
       <div id="messages" class="messages" aria-live="polite"></div>
       <div class="examples" id="examples">
-        <button type="button" class="chip">취업 준비 중인데 받을 수 있는 지원 알려줘</button>
+        <button type="button" class="chip">취업 준비 중이에요</button>
         <button type="button" class="chip">아기가 태어났어요</button>
-        <button type="button" class="chip">대학생 등록금 지원</button>
-        <button type="button" class="chip">자영업 대출 지원</button>
+        <button type="button" class="chip">등록금이 부담돼요</button>
+        <button type="button" class="chip">가게 운영 자금이 필요해요</button>
       </div>
-      {% if public %}<p class="demo-note" id="demoNote">체험 링크로 들어오면 AI 답변을 볼 수 있어요. 지금은 검색 결과만 보여 드려요.</p>{% endif %}
+      {% if public %}<p class="demo-note" id="demoNote">이 서비스는 AI와 대화하며 혜택을 찾아요. 체험 링크로 들어오면 바로 써 볼 수 있어요.</p>{% endif %}
       <form id="form" class="input-row">
-        <input id="input" type="text" maxlength="300" placeholder="예: 부모님이 65세인데 받을 수 있는 게 있을까?" autocomplete="off">
+        <input id="input" type="text" maxlength="300" placeholder="예: 부천 사는 28살인데 월세가 부담돼요" aria-label="메시지" autocomplete="off">
         <button type="submit" id="send" class="btn">전송</button>
       </form>
       <div class="status">
+        <div>참고용 정보예요. 정확한 자격과 신청 기간은 공식 사이트에서 확인하세요.</div>
         <div>입력한 내용은 AI 업체로 전송됩니다. 주민등록번호 같은 개인정보는 넣지 마세요.</div>
         {% if data_date %}<div>데이터 기준일 {{ data_date }}</div>{% endif %}
-        {% if not public %}<div id="status">사용 토큰: 0</div>{% endif %}
+        {% if not public %}<div id="status" data-label="사용 토큰: ">사용 토큰: 0</div>{% endif %}
       </div>
     </section>
   </main>
 
 
-  <script>
-    const $ = id => document.getElementById(id);
-    const messagesEl = $('messages'), input = $('input'), sendBtn = $('send'), statusEl = $('status');
-    const history = [];
+  <dialog id="addDialog" aria-labelledby="addTitle">
+    <form id="addForm">
+      <h2 id="addTitle">조건 고치기</h2>
+      <p class="hint">아는 것만 고르세요. 여기서 고른 내용은 저장하지 않아요.</p>
+      <div class="add-row">
+        <label>시·도
+          <select id="addSido"><option value="">선택 안 함</option>{% for sido in config.sido %}<option>{{ sido }}</option>{% endfor %}</select>
+        </label>
+        <label>시·군·구 <input id="addSigungu" type="text" maxlength="20" placeholder="예: 부천시" autocomplete="off"></label>
+      </div>
+      <div class="add-row">
+        <label>나이 <input id="addAge" type="number" min="0" max="120" inputmode="numeric" placeholder="예: 28"></label>
+        <label>소득 (기준 중위소득)
+          <select id="addIncome"><option value="">선택 안 함</option><option value="1">50% 이하</option><option value="2">51~75%</option><option value="3">76~100%</option><option value="4">101~200%</option><option value="5">200% 초과</option></select>
+        </label>
+      </div>
+      <div class="status-list" id="statusList" role="group" aria-label="해당하는 것"></div>
+      <div class="dlg-actions">
+        <button type="button" class="btn ghost" id="addCancel">취소</button>
+        <button type="submit" class="btn">적용</button>
+      </div>
+    </form>
+  </dialog>
 
-    /* 체험 링크(주소 끝 #demo=코드)로 들어오면 코드를 이 탭에만 기억하고 주소창에서 지운다 */
-    const demoNote = $('demoNote');
-    let demoCode = '';
-    try { demoCode = sessionStorage.getItem('demoCode') || ''; } catch (e) { /* 저장소를 막아 둔 브라우저 */ }
-    const fromLink = new URLSearchParams(location.hash.slice(1)).get('demo');
-    if (fromLink) {
-      demoCode = fromLink;
-      try { sessionStorage.setItem('demoCode', demoCode); } catch (e) { /* 이번 화면에서만 쓴다 */ }
-      window.history.replaceState(null, '', location.pathname);
-    }
-    if (demoNote) demoNote.hidden = !!demoCode;
-
-    const MODE_LABEL = { 'ai': 'AI 답변', 'cache': '저장된 답변 (토큰 0)', 'search-only': 'AI 없이 검색 결과만', 'not-found': '자료 없음', 'ask': '추가 정보 필요 (토큰 0)' };
-
-    /* ---------- 혜택 카드 ---------- */
-    function makeCard(src) {
-      const card = document.createElement('div'); card.className = 'card';
-      const top = document.createElement('div'); top.className = 'card-top';
-      const tags = document.createElement('div'); tags.className = 'tags';
-      (src.tags || []).forEach(t => { const s = document.createElement('span'); s.textContent = t; tags.appendChild(s); });
-      top.append(tags);
-      const h = document.createElement('h4'); h.textContent = src.name;
-      card.append(top, h);
-      if (src.summary) { const p = document.createElement('p'); p.className = 'sum'; p.textContent = src.summary; card.appendChild(p); }
-      const rows = [['담당부처', src.org], ['신청방법', (src.how_to_apply || '').replaceAll('||', ', ')],
-                    ['신청기한', src.deadline], ['문의처', src.phone]].filter(r => r[1]);
-      if (rows.length) {
-        const dl = document.createElement('dl');
-        rows.forEach(([k, v]) => { const dt = document.createElement('dt'); dt.textContent = k; const dd = document.createElement('dd'); dd.textContent = v; dl.append(dt, dd); });
-        card.appendChild(dl);
-      }
-      if (src.link) {
-        const act = document.createElement('div'); act.className = 'card-actions';
-        const a = document.createElement('a'); a.href = src.link; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = '자세히 보기';
-        act.appendChild(a); card.appendChild(act);
-      }
-      return card;
-    }
-    /* ---------- 대화 ---------- */
-    function addMessage(role, text, extra, cls) {
-      const wrap = document.createElement('div');
-      wrap.className = 'msg ' + role + (cls ? ' ' + cls : '');
-      const bubble = document.createElement('div'); bubble.className = 'bubble'; bubble.textContent = text;
-      wrap.appendChild(bubble);
-      if (extra && extra.sources && extra.sources.length) {
-        const cards = document.createElement('div'); cards.className = 'cards';
-        extra.sources.forEach(s => cards.appendChild(makeCard(s)));
-        wrap.appendChild(cards);
-      }
-      if (extra && extra.mode) {
-        const tag = document.createElement('div'); tag.className = 'tag' + (extra.mode === 'ai' ? ' ai' : '');
-        tag.textContent = MODE_LABEL[extra.mode] || ''; wrap.appendChild(tag);
-      }
-      messagesEl.appendChild(wrap);
-      messagesEl.scrollTop = messagesEl.scrollHeight;
-      return wrap;
-    }
-
-    async function send(text) {
-      text = text.trim();
-      if (!text) return;
-      addMessage('user', text);
-      input.value = '';
-      sendBtn.disabled = true;
-      const loading = addMessage('bot', '찾는 중...', null, 'typing');
-      try {
-        const res = await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Demo-Code': encodeURIComponent(demoCode) }, body: JSON.stringify({ message: text, history: history.slice(-8) }) });
-        const data = await res.json();
-        loading.remove();
-        if (!res.ok) { addMessage('bot', data.error || '문제가 생겼어요. 잠시 후 다시 시도해 주세요.'); return; }
-        addMessage('bot', data.answer, data);
-        history.push({ role: 'user', content: text });
-        history.push({ role: 'assistant', content: data.answer });
-        {% if not public %}statusEl.textContent = '사용 토큰: ' + data.total_tokens;{% endif %}
-        if (demoNote) demoNote.hidden = data.ai_open;   // 코드가 틀렸으면 안내를 다시 보여 준다
-      } catch (e) {
-        loading.remove();
-        addMessage('bot', '문제가 생겼어요. 잠시 후 다시 시도해 주세요.');
-      } finally {
-        sendBtn.disabled = false;
-        input.focus();
-      }
-    }
-
-    $('form').addEventListener('submit', e => { e.preventDefault(); send(input.value); });
-    document.querySelectorAll('#examples button').forEach(b => b.addEventListener('click', () => send(b.textContent)));
-    addMessage('bot', '안녕하세요! 복지 혜택 안내 챗봇이에요.\n나이, 사는 지역, 상황을 편하게 말씀해 주세요. 예) 서울 사는 청년인데 월세 지원 있어?');
-  </script>
+  <script id="config" type="application/json">{{ config|tojson }}</script>
+  <script src="{{ url_for('static', filename='chat.js') }}"></script>
 </body>
 </html>

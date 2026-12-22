@@ -54,6 +54,26 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
 .tag.ai { color: var(--blue); }
 .typing .bubble { color: var(--sub); }
 
+/* 조건 줄: 대상, 지금 아는 조건, 조건 추가 */
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 14px; border-bottom: 1px solid var(--line); background: #f8fafc; }
+.bar .who { display: flex; align-items: center; gap: 6px; font-size: .8rem; color: var(--sub); }
+.bar select, .add-row select { font: inherit; color: var(--ink); background: #fff; border: 1px solid #cbd5e1; border-radius: 8px; padding: 7px 8px; min-height: 36px; }
+.conditions { display: contents; }
+.cond { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; border: 1px solid #b9c6fb; background: var(--blue-soft); color: var(--blue-dark); border-radius: 999px; padding: 5px 12px; font-size: .85rem; font-weight: 600; }
+.cond .x { font-size: .7rem; }
+.bar .chip { min-height: 36px; }
+#restart { margin-left: auto; }
+
+/* 답변 버튼과 알림 */
+.answers { display: flex; flex-wrap: wrap; gap: 6px; }
+.answers .chip { min-height: 40px; border-color: #b9c6fb; color: var(--blue-dark); font-weight: 600; }
+.answers .skip { border-style: dashed; border-color: #cbd5e1; color: var(--sub); font-weight: 400; }
+.notice { font-size: .8rem; color: #475569; }
+.loose { font-size: .85rem; font-weight: 600; color: #8a5a00; }
+.more { align-self: center; min-height: 44px; }
+.busy .chip, .busy .cond, .busy .more { opacity: .5; }
+button:focus-visible, select:focus-visible, a:focus-visible { outline: 3px solid #91a7ff; outline-offset: 2px; }
+
 /* 혜택 카드 (복지로 카드 구성: 태그 · 제목 · 요약 · 담당부처/신청방법/문의처 · 버튼) */
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); gap: 10px; width: 100%; }
 .card { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 8px; box-shadow: 0 1px 2px rgba(15, 23, 42, .04); }
@@ -61,6 +81,9 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
 .tags { display: flex; flex-wrap: wrap; gap: 4px; }
 .tags span { font-size: .7rem; border: 1px solid #c7d2fe; color: var(--blue); border-radius: 999px; padding: 2px 8px; background: #fff; }
 .card h4 { margin: 0; font-size: .98rem; line-height: 1.35; }
+.fit { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: .78rem; font-weight: 600; }
+.fit .ok { color: #17693a; }
+.fit .check { color: #8a5a00; }
 .card .sum { margin: 0; font-size: .82rem; color: #475569; line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .card dl { margin: 0; font-size: .78rem; display: grid; grid-template-columns: auto 1fr; gap: 3px 8px; }
 .card dt { color: var(--blue); }
@@ -89,6 +112,11 @@ dialog .hint { margin: 0 0 14px; font-size: .8rem; color: #475569; line-height: 
 dialog label { display: block; font-size: .8rem; margin-bottom: 12px; color: #334155; }
 dialog label a { font-size: .72rem; margin-left: 6px; }
 dialog input { display: block; width: 100%; margin-top: 4px; padding: 9px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: .88rem; }
+.add-row { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+.add-row select { display: block; width: 100%; margin-top: 4px; }
+.status-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 16px; }
+.status-list .chip { min-height: 40px; }
+.status-list .chip[aria-pressed=true] { background: var(--blue); border-color: var(--blue); color: #fff; }
 .dlg-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 10px; }
 .empty { color: var(--sub); font-size: .85rem; text-align: center; padding: 18px 0; grid-column: 1 / -1; }
 

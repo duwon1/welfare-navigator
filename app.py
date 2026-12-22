@@ -19,11 +19,15 @@ load_dotenv()
 
 import chatbot  # noqa: E402  (.env를 먼저 읽은 뒤 불러온다)
 import collect  # noqa: E402
+import conditions  # noqa: E402
 import gov  # noqa: E402
 import limits  # noqa: E402
 
 app = Flask(__name__)
+app.jinja_env.policies["json.dumps_kwargs"] = {"sort_keys": False}   # 화면에 조건 이름을 정한 순서대로 보낸다
 app.config["MAX_CONTENT_LENGTH"] = 64 * 1024   # 이보다 큰 요청은 읽지 않고 거절한다
+# 화면이 쓰는 이름들
+PAGE_CONFIG = {"targets": conditions.TARGETS, "statuses": {k: v[1] for k, v in conditions.STATUS.items()}, "sido": sorted(conditions.SIDO)}
 total_tokens = 0
 _token_lock = threading.Lock()
 STALE_SECONDS = 24 * 3600   # 받은 지 하루가 지나면 새로 받는다 (서버를 켤 때, 그리고 켜 둔 동안에도)
@@ -70,7 +74,7 @@ def robots():
 @app.get("/")
 def index():
     data_date = chatbot._gov.collected_at[:10] if chatbot._gov else ""
-    return render_template("index.html", public=limits.is_public(), data_date=data_date)
+    return render_template("index.html", public=limits.is_public(), data_date=data_date, config=PAGE_CONFIG)
 
 
 @app.post("/api/chat")

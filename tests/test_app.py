@@ -142,7 +142,7 @@ class RouteTests(unittest.TestCase):
 class PublicSiteTests(unittest.TestCase):
     """공개 주소(Vercel)에서의 동작."""
     PRIVACY = "입력한 내용은 AI 업체로 전송됩니다. 주민등록번호 같은 개인정보는 넣지 마세요."
-    NOTICE = "체험 링크로 들어오면 AI 답변을 볼 수 있어요. 지금은 검색 결과만 보여 드려요."
+    NOTICE = "이 서비스는 AI와 대화하며 혜택을 찾아요. 체험 링크로 들어오면 바로 써 볼 수 있어요."
 
     def setUp(self):
         self.client = server.app.test_client()
@@ -216,6 +216,10 @@ class PublicSiteTests(unittest.TestCase):
         self.assertIn("데이터 기준일 " + datetime.now().strftime("%Y-%m-%d"), html)
         chatbot._gov = None
         self.assertNotIn("데이터 기준일", self.client.get("/").get_data(as_text=True))
+
+    def test_condition_names_keep_their_order(self):
+        html = self.client.get("/").get_data(as_text=True)
+        self.assertLess(html.index('"job_seeking"'), html.index('"business"'))
 
     def test_demo_notice_only_on_public_site(self):
         with self._env():

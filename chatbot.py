@@ -1,7 +1,7 @@
 """대화 한 번을 처리한다: 알아듣기(AI) → 거르기·순위·다음 질문(코드) → 말하기(AI).
 
 상태(조건, 건너뛴 질문)는 브라우저가 들고 있다가 매번 보낸다. 서버는 저장하지 않고 받을 때마다 다시 검사한다.
-버튼, 조건 수정, 더 보기는 message 없이 오며 AI를 부르지 않는다.
+버튼, 조건 수정, 더 보기는 message 없이 오며 AI를 부르지 않는다. AI를 쓸 수 없는 방문자에게는 안내만 한다.
 """
 import json
 import re
@@ -22,6 +22,10 @@ PAGE = 4                   # 한 번에 보여 주는 혜택 수
 MAX_SHOWN = 12             # '그건 어디서 신청해?'에 쓸, 화면에 있는 혜택 수
 
 GREETING = "안녕하세요! 어떤 도움이 필요하신지 편하게 말씀해 주세요."
+NEED_LINK = "이 서비스는 AI와 대화하며 혜택을 찾아요. 체험 링크로 들어오시면 바로 써 보실 수 있어요."
+TRY_LATER = "지금은 AI를 쓸 수 없어요. 잠시 후 다시 시도해 주세요."
+SAY_AGAIN = "제가 잘 알아듣지 못했어요. 다시 한번 말씀해 주시겠어요?"
+SEE_CARD = "그 내용은 제가 가진 자료로는 답하기 어려워요. 카드의 '자세히 보기'나 문의처에서 확인해 주세요."
 FIELD_LABELS = {"region": "지역", "age": "나이", "income": "소득", **{k: v[1] for k, v in conditions.STATUS.items()}}
 QUESTION_TEXT = {
     "topic": "어떤 도움을 찾고 계세요?",
@@ -35,7 +39,6 @@ QUESTION_TEXT = {
 }
 # 자격을 단정하는 말. AI가 이렇게 쓰면 준비된 문장으로 바꾼다
 PROMISE_RE = re.compile(r"받(을|으실) 수 있(습니다|어요|으세요|으십니다|네요|답니다)|자격이 (됩니다|돼요|되세요|있)|대상(입니다|이에요|이세요|이십니다|자입니다)")
-POINTING_RE = re.compile(r"그거|그건|그게|이거|이건|이게|저건|첫\s?번째|두\s?번째|세\s?번째|네\s?번째|방금|위에")
 
 REPLY_PROMPT = (
     "너는 복지 혜택을 함께 찾아 주는 친절한 안내원이다. 아래 [상황]만 보고 한국어 존댓말로 두세 문장을 쓴다.\n"
@@ -66,14 +69,14 @@ _gov = gov.load_index()    # 공공데이터. 없으면 None → 샘플로 동�
 _samples = _sample_index()
 
 
-def _ai_caller(use_ai: bool):
+def _ai_caller():
     """이 대화에서 쓸 AI 호출 함수. 처음 부를 때 하루 횟수를 한 번만 쓰고, 쓸 수 없으면 LLMUnavailable을 낸다."""
     allowed = None
 
     def chat(messages: list[dict], **kwargs):
         nonlocal allowed
         if allowed is None:
-            allowed = use_ai and limits.take_daily()
+            allowed = limits.take_daily()
         if not allowed:
             raise llm.LLMUnavailable("AI 사용 제한")
         return llm.chat(messages, **kwargs)
@@ -104,7 +107,7 @@ def _relax(index, state: dict) -> list[dict]:
 
 # ---------- 말하기 ----------
 def _plain_answer(state: dict, total: int, loose: bool, relax: list[dict], question) -> str:
-    """AI 없이 쓰는 준비된 문장."""
+    """버튼을 눌렀을 때와, AI가 쓴 문장을 그대로 쓸 수 없을 때 쓰는 문장."""
     if total:
         about = f"‘{state['topic']}’ 관련 혜택" if state["topic"] else "조건에 맞는 혜택"
         text = f"{about}을 {total}개 찾았어요."
@@ -140,19 +143,14 @@ def _spoken_answer(chat, message: str, state: dict, names: list[str], total: int
     return text, tokens
 
 
-def _detail(items: list[dict], chat, message: str) -> tuple[str, int, str]:
-    """화면에 있는 혜택에 대한 질문에 그 자료만으로 답한다. (답, 토큰, 방식)"""
+def _detail(items: list[dict], chat, message: str) -> tuple[str, int]:
+    """화면에 있는 혜택에 대한 질문에 그 자료만으로 답한다."""
     rows = [f"{n}. {it['name']} ({it['org']}) 내용: {it['benefit'] or it['summary']}"
             f" / 대상: {'' if it.get('source') == '복지로' else it['target']}"      # 복지로의 대상 칸은 검색용 주제라 넘기지 않는다
             f" / 신청: {it['how_to_apply']} / 기한: {it['deadline']} / 문의: {it['phone']}" for n, it in enumerate(items, 1)]
-    plain = "\n".join(["화면에 있는 혜택의 신청 방법이에요. 자세한 내용은 카드의 '자세히 보기'에서 확인해 주세요."]
-                      + [f"■ {it['name']}: {it['how_to_apply'].replace('||', ', ') or '자료에 없어요'}" for it in items[:PAGE]])
     context = "[자료]\n" + "\n".join(rows)
-    try:
-        text, tokens, _ = chat([{"role": "system", "content": DETAIL_PROMPT + "\n\n" + context}, {"role": "user", "content": message}])
-    except llm.LLMUnavailable:
-        return plain, 0, "rules"
-    return (text.strip() if _is_safe(text.strip(), context + message) else plain), tokens, "ai"
+    text, tokens, _ = chat([{"role": "system", "content": DETAIL_PROMPT + "\n\n" + context}, {"role": "user", "content": message}])
+    return (text.strip() if _is_safe(text.strip(), context + message) else SEE_CARD), tokens
 
 
 # ---------- 한 번의 대화 ----------
@@ -161,14 +159,10 @@ def _was_answered(field: str, before: dict, after: dict) -> bool:
     return any(before[key] != after[key] for key in keys)
 
 
-def _listen(index, chat, message: str, before: dict, asked: str | None, shown: list[str]) -> tuple[dict, str, int, list[str]]:
+def _listen(index, chat, message: str, before: dict, asked: str | None) -> tuple[dict, str, int, list[str]]:
     """메시지를 읽어 (새 상태, 종류, 토큰, 알릴 말)을 돌려준다."""
     update = understand.parse(index, message, before, asked, chat)
     state, notices = update.state, []
-    read_by_rules = update.intent == "search" and not update.tokens
-    same_person = {**state, "topic": before["topic"], "terms": before["terms"]} == before
-    if shown and read_by_rules and same_person and POINTING_RE.search(message):
-        return before, "detail", 0, []      # AI 없이 읽었을 때 '그건 어디서 신청해?'를 새 검색으로 보지 않는다
     if update.intent != "search":
         return state, update.intent, update.tokens, []
     if state["target"] != before["target"]:
@@ -193,19 +187,26 @@ def turn(data: dict, use_ai: bool = True) -> dict:
     shown = [s for s in shown if isinstance(s, str)][:MAX_SHOWN] if isinstance(shown, list) else []
     offset = offset if isinstance(offset, int) and 0 < offset < index.n else 0
 
+    result = {"state": state, "hits": [], "total": 0, "loose": False, "relax": [], "question": None, "notices": [],
+              "mode": "rules", "tokens": 0}
+    if not use_ai:
+        return {**result, "answer": NEED_LINK, "mode": "unavailable"}
     key = json.dumps([cache.make_key(message), state, asked, shown], ensure_ascii=False) if message else None
     if key and (saved := cache.get(key)):
         return {**saved, "mode": "cache", "tokens": 0}
 
-    chat, tokens, notices, intent = _ai_caller(use_ai), 0, [], "search"
+    chat, tokens, intent = _ai_caller(), 0, "search"
     if message:
-        state, intent, tokens, notices = _listen(index, chat, message, state, asked, shown)
-    result = {"state": state, "hits": [], "total": 0, "loose": False, "relax": [], "question": None, "notices": notices,
-              "mode": "rules", "tokens": tokens}
-
-    if intent == "detail" and (items := [it for s in shown for it in index.items if it["id"] == s]):
-        answer, used, mode = _detail(items, chat, message)
-        return {**result, "answer": answer, "tokens": tokens + used, "mode": mode}
+        try:
+            state, intent, tokens, notices = _listen(index, chat, message, state, asked)
+            result.update(state=state, tokens=tokens, notices=notices)
+            if intent == "unclear":
+                return {**result, "answer": SAY_AGAIN, "mode": "unavailable"}
+            if intent == "detail" and (items := [it for s in shown for it in index.items if it["id"] == s]):
+                answer, used = _detail(items, chat, message)
+                return {**result, "answer": answer, "tokens": tokens + used, "mode": "ai"}
+        except llm.LLMUnavailable:
+            return {**result, "answer": TRY_LATER, "mode": "unavailable"}
 
     searching = intent != "other" and bool(state["topic"] or _knows_something(state))
     ranked = matcher.rank(index, state) if searching else []
@@ -227,7 +228,7 @@ def turn(data: dict, use_ai: bool = True) -> dict:
             answer, used = _spoken_answer(chat, message, state, [h["name"] for h in result["hits"][:2]], total, question, answer)
             result.update(tokens=tokens + used, mode="ai")
         except llm.LLMUnavailable:
-            pass
+            pass                    # 찾은 결과는 준비된 문장과 함께 보여 준다
     result["answer"] = answer
     if key and result["mode"] == "ai":
         cache.put(key, result)
