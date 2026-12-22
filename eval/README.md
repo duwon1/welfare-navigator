@@ -11,6 +11,7 @@
 | `results/direct.json` | `scenarios3.json`과 `extraction.json`을 푼 결과 원본. `python eval/score.py eval/results/direct.json`으로 채점한다 | |
 | `results/direct-practice.json` | 고친 뒤 `scenarios2.json`으로 연습한 결과 | |
 | `results/direct-votes.json` | 위 두 결과에 나온 혜택의 판정 기록 | |
+| `results/judging-1.md`, `results/judging-2.md` | 판정할 때 본 기준과 혜택 글 | |
 | `results/picking.json` | `scenarios2.json`과 `extraction.json`을 푼 결과 원본. `python eval/score.py eval/results/picking.json eval/scenarios2.json`으로 채점한다 | |
 | `results/picking-votes.json` | `scenarios2.json` 혜택 153개의 판정 기록. 차례(1~3차)마다 네 AI의 답 | |
 | `results/extraction-history.json` | `extraction.json`의 첫 결과와 두 번째 결과. 세 번째는 `picking.json`에 있다 | |
