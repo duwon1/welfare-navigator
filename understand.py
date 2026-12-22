@@ -7,6 +7,7 @@ import re
 from dataclasses import dataclass, field
 
 import conditions
+import llm
 
 MAX_TOKENS = 1500      # 생각하는 데 쓰는 토큰까지 들어간다
 
@@ -131,13 +132,6 @@ def without(state: dict, name: str) -> dict:
     return {**state, "status": {k: v for k, v in state["status"].items() if k != name}}
 
 
-def _read_json(text: str) -> dict:
-    reply = json.loads(text[text.index("{"):text.rindex("}") + 1])
-    if not isinstance(reply, dict):
-        raise ValueError("객체가 아님")
-    return reply
-
-
 def _list(value) -> list:
     return value if isinstance(value, list) else []
 
@@ -150,7 +144,7 @@ def parse(index, message: str, state: dict, asked: str | None, chat, shown: bool
     text, tokens, _ = chat([{"role": "system", "content": PROMPT + "\n\n" + context}, {"role": "user", "content": message}],
                            max_tokens=MAX_TOKENS, schema=SCHEMA)
     try:
-        reply = _read_json(text)
+        reply = llm.read_json(text)
     except ValueError:
         return Update(state, "unclear", tokens=tokens)
     if reply.get("intent") == "detail" and shown:

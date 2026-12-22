@@ -32,6 +32,7 @@ STATUS = {
     "multicultural": ("JA0401", "다문화", "home"),
     "defector": ("JA0402", "북한이탈주민", "home"),
 }
+FIELD_LABELS = {"region": "지역", "age": "나이", "income": "소득", **{k: v[1] for k, v in STATUS.items()}}
 GROUPS = {
     "life": {"JA0301", "JA0302", "JA0303", "JA0313", "JA0314", "JA0315", "JA0316", "JA0317", "JA0318", "JA0319",
              "JA0320", "JA0322", "JA0326", "JA0327", "JA0328", "JA0329", "JA0330"},

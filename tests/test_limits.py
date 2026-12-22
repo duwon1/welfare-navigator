@@ -47,9 +47,9 @@ class DemoCodeTests(Base):
 
 
 class DailyLimitTests(Base):
-    def test_51st_is_refused(self):
+    def test_101st_is_refused(self):
         with env():
-            self.assertEqual([limits.take_daily() for _ in range(51)].count(True), 50)
+            self.assertEqual([limits.take_daily() for _ in range(101)].count(True), 100)
 
     def test_resets_at_korean_midnight(self):
         before = datetime(2026, 12, 22, 14, 59, tzinfo=timezone.utc)

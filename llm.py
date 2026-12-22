@@ -17,6 +17,14 @@ class LLMUnavailable(Exception):
     """모든 호출이 실패했거나 사용할 키가 없을 때 발생."""
 
 
+def read_json(text: str) -> dict:
+    """AI가 돌려준 글에서 JSON 객체를 꺼낸다. 없으면 ValueError."""
+    reply = json.loads(text[text.index("{"):text.rindex("}") + 1])
+    if not isinstance(reply, dict):
+        raise ValueError("객체가 아님")
+    return reply
+
+
 def _call_groq(api_key: str, model: str, messages: list[dict], max_tokens: int, schema: dict | None) -> tuple[str, int]:
     from groq import Groq  # 키가 없는 환경에서도 앱이 뜨도록 필요할 때 불러온다
 

@@ -1,0 +1,105 @@
+"""후보를 추리고, AI가 고른 번호와 문장을 검사하는 테스트. AI 응답은 가짜 JSON을 쓴다."""
+import json
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import conditions  # noqa: E402
+import gov  # noqa: E402
+import llm  # noqa: E402
+import picker  # noqa: E402
+from matcher import Hit  # noqa: E402
+
+
+def item(n, **values):
+    return {"id": f"b{n}", "name": f"혜택 {chr(0xAC00 + n)}", "summary": "요약", "target": "대상 글", "benefit": "매달 20만원", "org": "보건복지부",
+            "org_type": "중앙행정기관", "views": 0, "source": "정부24", "cond": None, **values}
+
+
+ITEMS = [item(0, name="부천 혜택", org="경기도 부천시", org_type="시군구"), *(item(n) for n in range(1, 25))]
+INDEX = gov.GovIndex(ITEMS)
+HITS = [Hit(n, 100.0 - n, {}) for n in range(25)]
+POOL = HITS[1:21]
+NAMES = [ITEMS[h.idx]["name"] for h in POOL]
+
+
+def state(**values):
+    return conditions.clean_state({"topic": "생활비", **values})
+
+
+class CandidateTests(unittest.TestCase):
+    def test_pool_is_the_first_twenty(self):
+        self.assertEqual(picker.candidates(INDEX, HITS, state(region=["경기도", ""])), HITS[:20])
+
+    def test_local_benefits_wait_until_the_region_is_known(self):
+        self.assertEqual(picker.candidates(INDEX, HITS, state()), HITS[1:21])
+        self.assertIn(HITS[0], picker.candidates(INDEX, HITS, state(region=["경기도", "부천시"])))
+
+
+class PickTests(unittest.TestCase):
+    def pick_raw(self, reply, message="생활비가 걱정이에요", question="", st=None):
+        def chat(messages, **kwargs):
+            self.sent, self.options = "\n".join(m["content"] for m in messages), kwargs
+            return reply, 30, "fake"
+        return picker.pick(INDEX, POOL, st or state(), message, 39, question, chat)
+
+    def pick(self, picks, text, **kwargs):
+        return self.pick_raw(json.dumps({"picks": picks, "text": text}, ensure_ascii=False), **kwargs)
+
+    def test_picks_keep_the_order_and_drop_bad_numbers(self):
+        got = self.pick([3, 1, 3, 99, 0, -1, True, "2", 2.0], "골랐어요.")
+        self.assertEqual((got.hits, got.text, got.tokens), ([POOL[2], POOL[0]], "골랐어요.", 30))
+
+    def test_at_most_four(self):
+        self.assertEqual(self.pick([1, 2, 3, 4, 5], "골랐어요.").hits, POOL[:4])
+
+    def test_nothing_fits(self):
+        got = self.pick([], "없어요.")
+        self.assertEqual((got.hits, got.text), ([], ""))
+
+    def test_unusable_text_is_dropped_but_picks_stay(self):
+        for bad in ("받을 수 있습니다.", "매달 20만원이에요.", f"{NAMES[4]}도 있어요.", "", None):
+            with self.subTest(bad=bad):
+                got = self.pick([1], bad)
+                self.assertEqual((got.hits, got.text), ([POOL[0]], ""))
+
+    def test_numbers_the_user_or_the_code_knows_are_allowed(self):
+        text = f"39개 중에서 2개를 골랐어요. {NAMES[0]}부터 보세요."
+        self.assertEqual(self.pick([1, 2], text).text, text)
+        self.assertEqual(self.pick([1], "월세 50만원이 부담되시는군요.", message="월세 50만원이 부담돼요").text, "월세 50만원이 부담되시는군요.")
+
+    def test_unpicked_name_inside_a_picked_name_is_fine(self):
+        index = gov.GovIndex([item(1, name="첫만남이용권 지원"), item(2, name="첫만남이용권")])
+        chat = lambda *_, **__: ('{"picks": [1], "text": "첫만남이용권 지원이 있어요."}', 1, "fake")
+        self.assertEqual(picker.pick(index, HITS[:2], state(), "", 2, "", chat).text, "첫만남이용권 지원이 있어요.")
+
+    def test_question_is_always_asked(self):
+        self.assertEqual(self.pick([1], "골랐어요.", question="어디에 사세요?").text, "골랐어요.\n어디에 사세요?")
+        self.assertEqual(self.pick([1], "골랐어요. 사시는 곳이 어디세요?", question="어디에 사세요?").text, "골랐어요. 사시는 곳이 어디세요?")
+
+    def test_unreadable_reply_is_unavailable(self):
+        for bad in ("엉뚱한 말", '{"picks": "1", "text": "골랐어요."}', '{"text": "골랐어요."}', "[1]"):
+            with self.subTest(bad=bad), self.assertRaises(llm.LLMUnavailable):
+                self.pick_raw(bad)
+
+    def test_ai_is_told_what_is_known_and_unknown(self):
+        self.pick([1], "골랐어요.")
+        for expected in ("사는 곳: 모름", "[사용자의 말] 생활비가 걱정이에요", "[찾는 것] 생활비", f"1. {NAMES[0]} (보건복지부)", "대상: 대상 글"):
+            self.assertIn(expected, self.sent)
+        self.assertEqual(self.options["schema"], picker.SCHEMA)
+        self.pick([1], "골랐어요.", message="", st=state(target="parent", region=["경기도", "부천시"], age=[70, 79], income=1, status={"disabled": True, "no_house": False}))
+        for expected in ("대상: 부모님", "사는 곳: 경기도 부천시", "나이: 70~79세", "중위소득 50% 이하", "장애인", "무주택 아님"):
+            self.assertIn(expected, self.sent)
+        self.assertNotIn("[사용자의 말]", self.sent)
+
+    def test_search_only_target_of_bokjiro_is_not_sent(self):
+        index = gov.GovIndex([item(1, source="복지로", target="검색용 주제")])
+        self.pick([1], "골랐어요.")
+        chat = lambda messages, **_: (self.assertNotIn("검색용 주제", str(messages)), ('{"picks": [1], "text": "골랐어요."}', 1, "fake"))[1]
+        self.assertEqual(len(picker.pick(index, HITS[:1], state(), "", 1, "", chat).hits), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

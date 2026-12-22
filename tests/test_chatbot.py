@@ -35,6 +35,10 @@ def understood(**reply):
     return json.dumps({"intent": "search", "set": [], "topic": None, **reply}, ensure_ascii=False), 50, "m"
 
 
+def picked(*numbers, text="골랐어요."):
+    return json.dumps({"picks": numbers, "text": text}, ensure_ascii=False), 40, "m"
+
+
 class TurnBase(unittest.TestCase):
     def setUp(self):
         for clear in (cache._store.clear, limits.reset):
@@ -54,43 +58,68 @@ class TurnTests(TurnBase):
     MONTHLY = understood(topic="월세")
 
     def test_first_message_already_shows_benefits_and_one_question(self):
-        r = self.turn({"message": "월세가 부담돼요"}, self.MONTHLY, ("월세 지원을 찾았어요. 나이가 어떻게 되세요?", 40, "m"))
-        self.assertEqual((r["mode"], len(r["hits"]), r["total"], r["tokens"]), ("ai", 4, 13, 90))
+        r = self.turn({"message": "월세가 부담돼요"}, self.MONTHLY, picked(1, 2, 3, text="월세 지원을 찾았어요. 나이가 어떻게 되세요?"))
+        self.assertEqual((r["mode"], len(r["hits"]), r["total"], r["tokens"]), ("ai", 3, 13, 90))
+        self.assertEqual(r["answer"], "월세 지원을 찾았어요. 나이가 어떻게 되세요?")
         self.assertEqual(r["question"]["field"], "age")
         self.assertTrue(r["question"]["options"])
         self.assertEqual((r["state"]["topic"], r["state"]["asked"]), ("월세", 1))
 
     def test_one_message_counts_once_toward_the_daily_limit(self):
         with mock.patch.dict("os.environ", {"AI_DAILY_LIMIT": "1"}):
-            r = self.turn({"message": "월세"}, self.MONTHLY, ("월세 지원을 찾았어요.", 40, "m"))
+            r = self.turn({"message": "월세"}, self.MONTHLY, picked(1))
         self.assertEqual((r["mode"], self.ai.call_count), ("ai", 2))
         with mock.patch.dict("os.environ", {"AI_DAILY_LIMIT": "1"}):
             self.assertFalse(limits.take_daily())
 
-    def test_buttons_and_chips_never_call_ai(self):
-        r = self.turn({"state": state(topic="월세", age=[20, 29], asked=1)})
-        self.assertEqual(self.ai.call_count, 0)
+    def test_only_picked_benefits_are_shown(self):
+        r = self.turn({"message": "월세가 부담돼요"}, self.MONTHLY, picked(2, 1))
+        self.assertEqual((len(r["hits"]), r["others"], r["total"], r["mode"]), (2, [], 13, "ai"))
+
+    def test_button_calls_ai_once_and_the_same_state_uses_the_cache(self):
+        data = {"state": state(topic="월세", age=[20, 29], asked=1)}
+        r = self.turn(data, picked(1, 2, 3, 4))
+        self.assertEqual((self.ai.call_count, r["mode"], r["tokens"]), (1, "ai", 40))
         self.assertTrue(all("어르신" not in h["name"] for h in r["hits"]))
         self.assertEqual(r["hits"][0]["matched"], ["나이"])
+        self.assertEqual((self.turn(data)["mode"], self.ai.call_count), ("cache", 0))
 
-    def test_more_pages_have_no_question(self):
-        first, second = (self.turn({"state": state(topic="월세"), "offset": n}) for n in (0, 4))
-        self.assertFalse({h["id"] for h in first["hits"]} & {h["id"] for h in second["hits"]})
-        self.assertIsNone(second["question"])
+    def test_nothing_picked_shows_related_benefits_apart(self):
+        r = self.turn({"state": state(topic="월세")}, picked())
+        self.assertEqual((r["hits"], len(r["others"]), r["total"]), ([], 4, 13))
+        self.assertIn("딱 맞는 혜택을 고르지 못했어요", r["answer"])
+
+    def test_more_shows_the_rest_without_ai(self):
+        r = self.turn({"state": state(topic="월세"), "offset": 0, "exclude": ["y1"]})
+        self.assertEqual((r["hits"], len(r["others"]), r["question"], self.ai.call_count), ([], 4, None, 0))
+        seen = []
+        for offset in (0, 4, 8, 12):
+            seen += [h["id"] for h in self.turn({"state": state(topic="월세"), "offset": offset, "exclude": ["y1"]})["others"]]
+        self.assertEqual((len(seen), len(set(seen)), "y1" in seen), (12, 12, False))
+
+    def test_only_local_candidates_without_a_region_skip_the_ai(self):
+        local = [i for i in ITEMS if i["id"] == "b1" or i["id"].startswith("f")]
+        with mock.patch.object(chatbot, "_gov", gov.GovIndex(local, "2026-12-22")):
+            r = self.turn({"state": state(topic="월세")})
+        self.assertEqual((r["hits"], [h["id"] for h in r["others"]], self.ai.call_count), ([], ["b1"], 0))
+
+    def test_plain_answer_tells_how_many_were_picked(self):
+        r = self.turn({"state": state(topic="월세")}, picked(1, 2, text="받을 수 있습니다."))
+        self.assertTrue(r["answer"].startswith("‘월세’ 관련 혜택 13개 중에서 2개를 골랐어요."))
 
     def test_unknown_condition_is_marked_to_check(self):
-        r = self.turn({"state": state(topic="월세", region=["경기도", ""], age=[25, 40])})
+        r = self.turn({"state": state(topic="월세", region=["경기도", ""], age=[25, 40])}, picked(1, 2, 3, 4))
         checks = {h["id"]: h["to_check"] for h in r["hits"]}
         self.assertTrue(any("나이" in c for c in checks.values()))
 
     def test_unanswered_question_is_not_repeated(self):
         r = self.turn({"message": "집 근처였으면 좋겠어요", "state": state(topic="월세", asked=1), "asked": "age"},
-                      understood(), ("알겠어요.", 5, "m"))
+                      understood(), picked(1))
         self.assertIn("age", r["state"]["skipped"])
         self.assertTrue(r["question"] is None or r["question"]["field"] != "age")
 
     def test_new_topic_allows_new_questions(self):
-        r = self.turn({"message": "월세 찾아줘", "state": state(topic="문화", asked=3)}, self.MONTHLY, ("찾았어요.", 5, "m"))
+        r = self.turn({"message": "월세 찾아줘", "state": state(topic="문화", asked=3)}, self.MONTHLY, picked(1))
         self.assertIsNotNone(r["question"])
 
     def test_detail_question_uses_only_shown_benefits(self):
@@ -116,17 +145,17 @@ class TurnTests(TurnBase):
 
     def test_target_change_is_announced(self):
         r = self.turn({"message": "어머니 거요", "state": state(topic="월세", age=[30, 30])},
-                      understood(target={"value": "parent", "quote": "어머니"}), ("찾았어요.", 5, "m"))
+                      understood(target={"value": "parent", "quote": "어머니"}), picked(1))
         self.assertIsNone(r["state"]["age"])
         self.assertTrue(any("부모님" in n for n in r["notices"]))
 
     def test_rewritten_words_are_announced(self):
-        r = self.turn({"message": "방값이 비싸요"}, understood(topic="방값", terms=["월세"]), ("찾았어요.", 5, "m"))
+        r = self.turn({"message": "방값이 비싸요"}, understood(topic="방값", terms=["월세"]), picked(1))
         self.assertTrue(any("월세" in n for n in r["notices"]))
         self.assertGreater(r["total"], 0)
 
     def test_scheme_names_are_announced(self):
-        r = self.turn({"message": "방값이 비싸요"}, understood(topic="방값", terms=["월세"], names=["월세", "월세 지원"]), ("찾았어요.", 5, "m"))
+        r = self.turn({"message": "방값이 비싸요"}, understood(topic="방값", terms=["월세"], names=["월세", "월세 지원"]), picked(1))
         self.assertIn("‘월세’, ‘월세 지원’ 같은 말로도 찾아봤어요.", r["notices"])
 
     def test_choosing_another_topic_clears_old_scheme_names(self):
@@ -144,7 +173,7 @@ class TurnTests(TurnBase):
 
 class ReplyGuardTests(TurnBase):
     def reply(self, text):
-        return self.turn({"message": "월세"}, TurnTests.MONTHLY, (text, 40, "m"))
+        return self.turn({"message": "월세"}, TurnTests.MONTHLY, picked(1, text=text))
 
     def test_promise_of_eligibility_is_replaced(self):
         for bad in ("이 혜택을 받을 수 있습니다.", "월세 지원을 받으실 수 있어요!", "지원 대상이에요.", "자격이 됩니다."):
@@ -161,10 +190,6 @@ class ReplyGuardTests(TurnBase):
         r = self.reply("월세 지원 13개를 찾았어요.")
         self.assertTrue(r["answer"].startswith("월세 지원 13개를 찾았어요."))
         self.assertIn("?", r["answer"])
-
-    def test_failure_while_writing_keeps_the_results(self):
-        r = self.turn({"message": "월세"}, TurnTests.MONTHLY, llm.LLMUnavailable("한도"))
-        self.assertEqual((len(r["hits"]), r["total"]), (4, 13))
 
 
 class AiRequiredTests(TurnBase):
@@ -184,6 +209,15 @@ class AiRequiredTests(TurnBase):
         self.assertEqual((r["mode"], r["hits"], r["state"]), ("unavailable", [], before))
         self.assertIn("다시", r["answer"])
 
+    def test_failure_while_picking_only_gives_guidance(self):
+        before = state(topic="문화", age=[28, 28])
+        for data, replies in (({"message": "월세", "state": before}, [TurnTests.MONTHLY]), ({"state": before}, [])):
+            for failure in (llm.LLMUnavailable("한도"), ("엉뚱한 말", 5, "m")):
+                with self.subTest(data=data, failure=failure):
+                    r = self.turn(data, *replies, failure)
+                    self.assertEqual((r["mode"], r["hits"], r["others"], r["question"], r["state"]), ("unavailable", [], [], None, before))
+                    self.assertIn("다시 시도", r["answer"])
+
     def test_unclear_reply_asks_to_say_it_again(self):
         r = self.turn({"message": "월세"}, ("엉뚱한 말", 5, "m"))
         self.assertEqual((r["mode"], r["hits"]), ("unavailable", []))
@@ -192,13 +226,13 @@ class AiRequiredTests(TurnBase):
 
 class CacheTests(TurnBase):
     def test_same_message_and_state_uses_the_cache(self):
-        self.turn({"message": "월세"}, TurnTests.MONTHLY, ("찾았어요.", 40, "m"))
+        self.turn({"message": "월세"}, TurnTests.MONTHLY, picked(1))
         again = self.turn({"message": " 월세 "})
         self.assertEqual((again["mode"], again["tokens"], again["total"], self.ai.call_count), ("cache", 0, 13, 0))
 
     def test_different_state_does_not_share_the_cache(self):
-        self.turn({"message": "월세"}, TurnTests.MONTHLY, ("찾았어요.", 40, "m"))
-        self.turn({"message": "월세", "state": state(age=[28, 28])}, TurnTests.MONTHLY, ("찾았어요.", 40, "m"))
+        self.turn({"message": "월세"}, TurnTests.MONTHLY, picked(1))
+        self.turn({"message": "월세", "state": state(age=[28, 28])}, TurnTests.MONTHLY, picked(1))
         self.assertEqual(self.ai.call_count, 2)
 
 
@@ -213,12 +247,14 @@ class NoDataTests(unittest.TestCase):
 class BadInputTests(TurnBase):
     def test_strange_values_do_not_break(self):
         for data in ({"message": 5}, {"state": "x"}, {"message": "월세", "shown": "y1"}, {"shown": [1, {}], "message": "그건 뭐야"},
-                     {"offset": -3}, {"offset": "4"}, {"offset": 10**9, "state": state(topic="월세")}, {"asked": []}, {}):
+                     {"offset": -3}, {"offset": "4"}, {"offset": 10**9, "state": state(topic="월세")}, {"asked": []}, {},
+                     {"exclude": "y1", "state": state(topic="월세")}, {"exclude": [1, {}], "state": state(topic="월세")},
+                     {"state": {"topic": "월세", "terms": []}}):
             with self.subTest(data=data):
                 self.assertIn("answer", self.turn(data, *[understood()] * 2))
 
     def test_long_message_is_cut(self):
-        self.turn({"message": "월" * 5000}, understood(topic="월세"), ("찾았어요.", 5, "m"))
+        self.turn({"message": "월" * 5000}, understood(topic="월세"), picked(1))
         self.assertLessEqual(len(self.ai.call_args_list[0].args[0][-1]["content"]), chatbot.MAX_INPUT_CHARS)
 
 
