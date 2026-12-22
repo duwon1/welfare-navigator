@@ -5,8 +5,6 @@ on:
   schedule:
     - cron: "17 20 * * *"   # 매일 05:17 (한국 시간)
   workflow_dispatch:
-  push:
-    branches: [feat/data-release]   # 처음 확인용
 permissions:
   contents: write           # Releases에 파일을 올린다
 concurrency: refresh-data
