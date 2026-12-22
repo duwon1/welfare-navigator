@@ -72,6 +72,13 @@ class TurnTests(TurnBase):
         with mock.patch.dict("os.environ", {"AI_DAILY_LIMIT": "1"}):
             self.assertFalse(limits.take_daily())
 
+    def test_used_up_daily_limit_says_tomorrow_not_later(self):
+        with mock.patch.dict("os.environ", {"AI_DAILY_LIMIT": "1"}):
+            limits.take_daily()
+            r = self.turn({"message": "월세"}, self.MONTHLY, picked(1))
+        self.assertEqual((r["mode"], r["answer"], self.ai.call_count), ("unavailable", chatbot.USED_UP, 0))
+        self.assertIn("내일", r["answer"])
+
     def test_only_picked_benefits_are_shown(self):
         r = self.turn({"message": "월세가 부담돼요"}, self.MONTHLY, picked(2, 1))
         self.assertEqual((len(r["hits"]), r["others"], r["total"], r["mode"]), (2, [], 13, "ai"))
@@ -148,6 +155,13 @@ class TurnTests(TurnBase):
                       understood(target={"value": "parent", "quote": "어머니"}), picked(1))
         self.assertIsNone(r["state"]["age"])
         self.assertTrue(any("부모님" in n for n in r["notices"]))
+
+    def test_says_conditions_were_cleared_only_when_some_were(self):
+        mother = understood(topic="월세", target={"value": "parent", "quote": "어머니"})
+        for before, cleared in (({}, False), ({"region": ["경기도", "부천시"]}, False), ({"age": [28, 28]}, True), ({"status": {"job_seeking": True}}, True)):
+            with self.subTest(before):
+                r = self.turn({"message": "어머니 월세가 걱정돼요", "state": state(topic="취업", **before)}, mother, picked(1))
+                self.assertEqual((r["state"]["target"], any("비웠어요" in n for n in r["notices"])), ("parent", cleared))
 
     def test_rewritten_words_are_announced(self):
         r = self.turn({"message": "방값이 비싸요"}, understood(topic="방값", terms=["월세"]), picked(1))
