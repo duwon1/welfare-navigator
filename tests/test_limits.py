@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import cache  # noqa: E402
 import chatbot  # noqa: E402
+import gov  # noqa: E402
 import limits  # noqa: E402
 import privacy  # noqa: E402
 
@@ -76,7 +77,8 @@ class PrivacyTests(Base):
         self.assertLess(time.perf_counter() - start, 0.5)
 
     def test_ai_never_receives_resident_number(self):
-        with env(), mock.patch.object(chatbot.llm, "chat", side_effect=chatbot.llm.LLMUnavailable("x")) as chat:
+        with env(), mock.patch.object(chatbot, "_gov", gov.GovIndex([], "2026-12-22")), \
+                mock.patch.object(chatbot.llm, "chat", side_effect=chatbot.llm.LLMUnavailable("x")) as chat:
             chatbot.turn({"message": "아기가 태어났어요 900101-1234567", "state": {"topic": "900101-1234567"}})
         chat.assert_called()
         self.assertNotIn("1234567", str(chat.call_args_list))

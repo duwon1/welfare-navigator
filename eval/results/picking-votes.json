@@ -1,0 +1,195 @@
+{
+ "T01": {
+  "628000000760": [[false, false, false, false]],
+  "O00026100011": [[false, false, false, false]],
+  "샘플:LH 임대주택·전세임대": [[false, false, false, false]],
+  "PTR000051703": [[false, false, false, false]],
+  "161300000103": [[false, false, false, false]],
+  "628000000176": [[false, false, false, false]],
+  "B27000100035": [[true, true, true, true]]
+ },
+ "T02": {
+  "WLF00004946": [[false, false, false, false]],
+  "샘플:한부모가족 지원": [[false, false, false, false]],
+  "138300000017": [[false, false, false, false]],
+  "SSI000000020": [[false, false, false, false]],
+  "샘플:아동수당": [[false, false, false, false]],
+  "WLF00003186": [[true, true, true, true]],
+  "샘플:부모급여": [[false, false, false, false]],
+  "B27000100031": [[true, true, true, true]],
+  "630000000125": [[false, false, false, false]],
+  "WLF00005856": [[true, true, true, true]]
+ },
+ "T03": {
+  "WLF00000103": [[true, true, false, false], [false, false, false, false]],
+  "999000000089": [[true, true, true, true]],
+  "135200005053": [[true, true, true, true]],
+  "샘플:치매 지원 (치매안심센터)": [[true, true, true, true]],
+  "샘플:아이돌봄서비스": [[false, false, false, false]],
+  "SSE000000030": [[true, false, false, false], [false, false, false, false]],
+  "샘플:기초연금": [[false, false, false, false]],
+  "135200000125": [[false, false, false, false]],
+  "WLF00000378": [[false, false, false, false]],
+  "135200000080": [[true, true, true, true]]
+ },
+ "T04": {
+  "645000000125": [[false, false, false, false]],
+  "135200000002": [[false, true, true, false], [false, false, false, false]],
+  "WLF00000954": [[true, true, true, true]],
+  "WLF00001169": [[false, true, true, false], [false, false, false, false]],
+  "645000000142": [[false, true, true, false], [false, false, false, false]],
+  "WLF00005033": [[false, false, false, false]],
+  "WLF00005066": [[false, false, false, false]],
+  "샘플:기초연금": [[false, false, false, false]]
+ },
+ "T05": {
+  "743000000023": [[false, false, false, false]],
+  "901000000012": [[true, true, true, true]],
+  "VOU000000050": [[true, true, true, true]],
+  "WLF00003195": [[true, true, true, true]],
+  "샘플:재난적의료비 지원": [[false, false, false, false]],
+  "샘플:장애인연금": [[false, false, false, false]],
+  "535000000148": [[false, false, false, false]]
+ },
+ "T06": {
+  "553000000590": [[false, false, false, false], [false, false, false, false]],
+  "WLF00006292": [[false, false, false, false]],
+  "샘플:난임 시술비 지원": [[true, true, true, true]],
+  "641000000175": [[false, false, false, false]],
+  "WLF00005283": [[true, true, true, true]],
+  "390000000436": [[false, false, false, false], [false, false, false, false]],
+  "SME000000100": [[true, true, true, true]],
+  "405000000686": [[false, false, false, false], [false, false, false, false]],
+  "샘플:아동수당": [[false, false, false, false]]
+ },
+ "T07": {
+  "502000000101": [[false, false, false, false]],
+  "642000000684": [[true, true, true, true]],
+  "샘플:첫만남이용권": [[true, true, true, true]],
+  "419100000013": [[true, true, true, true]],
+  "O00092900001": [[false, false, false, false]],
+  "샘플:아동수당": [[false, false, false, false]],
+  "SD0000003440": [[false, false, false, false]],
+  "642000000703": [[true, true, true, true]],
+  "샘플:국민행복카드 (임신·출산 진료비 지원)": [[false, false, false, false]]
+ },
+ "T08": {
+  "B01000300006": [[false, false, false, false]],
+  "샘플:신용회복위원회 채무조정": [[true, true, true, true]],
+  "B01000300005": [[false, false, false, false]],
+  "WLF00005036": [[true, true, true, true]],
+  "B01000300001": [[false, false, false, false]],
+  "B01000300004": [[false, false, false, false]]
+ },
+ "T09": {
+  "814000000007": [[true, true, true, true]],
+  "샘플:다문화가족 지원": [[false, false, false, false]],
+  "O00107600002": [[false, false, false, false]],
+  "WLF00004193": [[true, true, true, true]],
+  "WLF00005511": [[true, true, true, true]],
+  "B09002700001": [[false, false, false, false]]
+ },
+ "T10": {
+  "149200000026": [[true, true, true, true]],
+  "149200005007": [[true, true, true, true]],
+  "149200000037": [[false, false, false, false]],
+  "B55201400002": [[true, true, true, true]],
+  "샘플:국민취업지원제도": [[true, true, true, true]],
+  "WLF00006229": [[true, true, true, true]],
+  "149200000016": [[false, false, false, false]]
+ },
+ "T11": {
+  "328000000115": [[false, false, false, false]],
+  "O00093000022": [[false, false, false, false]],
+  "149200005008": [[false, false, false, false]],
+  "B55369400007": [[false, false, false, false]],
+  "샘플:소상공인 정책자금": [[false, false, false, false]],
+  "142000000088": [[true, true, true, true]],
+  "B01000300013": [[false, false, false, false]]
+ },
+ "T12": {
+  "GMW000000140": [[true, true, true, true]],
+  "샘플:국민취업지원제도": [[false, false, false, false]],
+  "135200005045": [[true, true, true, true]],
+  "WLF00005567": [[true, true, true, true]],
+  "WLF00003169": [[true, true, true, true]],
+  "135200000124": [[false, false, false, false]]
+ },
+ "T13": {
+  "629000000101": [[false, false, false, false]],
+  "493000000154": [[true, false, false, false], [false, false, false, false]],
+  "646000000213": [[false, false, false, false]],
+  "646000000219": [[true, false, false, false], [false, false, false, false]],
+  "154300000011": [[true, true, true, true]],
+  "WLF00005033": [[false, false, false, false]],
+  "샘플:긴급복지지원": [[false, false, false, false]],
+  "142000000099": [[false, false, false, false]],
+  "493000000156": [[false, false, false, false]]
+ },
+ "T14": {
+  "O00083200001": [[false, false, false, false]],
+  "샘플:긴급복지지원": [[true, true, true, true]],
+  "154300000331": [[false, false, false, false]],
+  "O00083200003": [[false, false, false, false]],
+  "샘플:기초생활보장 (생계·의료·주거·교육급여)": [[true, true, true, true]],
+  "999000000038": [[true, true, true, true]],
+  "611000000149": [[true, true, true, true]],
+  "WLF00003199": [[true, true, true, true]]
+ },
+ "T15": {
+  "443000000663": [[false, false, false, false]],
+  "샘플:기초연금": [[false, false, false, false]],
+  "569000000228": [[true, true, true, true]],
+  "154300005037": [[true, true, true, true]],
+  "424000000006": [[false, false, false, false]],
+  "443000000130": [[false, false, false, false]],
+  "336000000096": [[true, true, true, true]]
+ },
+ "T16": {
+  "WLF00000837": [[true, true, true, true]],
+  "138300000056": [[true, true, true, true]],
+  "138300000060": [[true, true, true, true]],
+  "PTR000050660": [[true, true, true, true]],
+  "832000000004": [[false, false, false, false]],
+  "748000000205": [[false, false, false, false]],
+  "샘플:다문화가족 지원": [[true, true, true, true]]
+ },
+ "T17": {
+  "155000000017": [[false, false, false, false]],
+  "137100000239": [[true, true, true, true]],
+  "O00090200001": [[false, true, false, true], [false, false, false, false]],
+  "샘플:국가장학금": [[false, false, false, false]],
+  "O00117300001": [[false, true, false, true], [false, false, false, false]],
+  "O00047000001": [[true, true, false, true], [false, true, false, false], [true, true, true, true]],
+  "샘플:기초생활보장 (생계·의료·주거·교육급여)": [[false, false, false, false]]
+ },
+ "T18": {
+  "SD0000017261": [[true, true, true, true]],
+  "138300000016": [[false, false, false, false]],
+  "샘플:아동수당": [[false, false, false, false]],
+  "샘플:긴급복지지원": [[true, true, true, true]],
+  "B27000100040": [[true, true, true, true]],
+  "626000000142": [[false, false, false, false], [false, false, false, false]],
+  "PTR000050697": [[true, true, true, true]],
+  "WII000001480": [[true, true, true, true]],
+  "WLF00003464": [[false, false, false, false], [false, false, false, false]],
+  "WII000001500": [[true, true, true, true]]
+ },
+ "T19": {
+  "WII000000040": [[true, true, true, true]],
+  "B55265700001": [[true, true, true, true]],
+  "B55120200012": [[true, true, true, true], [false, true, false, false], [true, true, true, true]],
+  "샘플:재난적의료비 지원": [[true, true, true, true]],
+  "B55120200028": [[true, true, true, true]],
+  "샘플:기초연금": [[false, false, false, false]],
+  "183000000012": [[false, false, false, false]]
+ },
+ "T20": {
+  "650000000267": [[false, false, false, false]],
+  "WLF00001902": [[true, true, true, true]],
+  "샘플:기초생활보장 (생계·의료·주거·교육급여)": [[false, false, false, false]],
+  "650000000245": [[true, true, true, true]],
+  "샘플:국민내일배움카드": [[false, false, false, false]],
+  "393000000118": [[false, false, false, false]]
+ }
+}

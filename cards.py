@@ -1,9 +1,12 @@
 """혜택 자료를 화면 카드로 바꾼다. 기호와 서식 말만 읽기 쉽게 고치고 뜻은 바꾸지 않는다."""
+import calendar
 import re
+from datetime import date, datetime, timedelta, timezone
 
 import conditions
 
-MAX_SUMMARY = 90
+MAX_SUMMARY, MAX_DEADLINE = 90, 80
+CUT_AT = 300               # 자료를 받을 때 내용을 자르는 길이(collect.py). 이보다 길었으면 뒤에 다른 금액이 있을 수 있다
 KINDS = (("주거", "home"), ("임신", "baby"), ("입양", "baby"), ("보육", "study"), ("교육", "study"), ("고용", "work"), ("일자리", "work"),
          ("의료", "health"), ("건강", "health"), ("보호", "care"), ("문화", "culture"), ("농림", "farm"), ("안전", "safety"), ("법률", "safety"),
          ("금융", "money"), ("생활", "money"))
@@ -15,15 +18,27 @@ DEADLINE = {"상시신청": "상시", "접수기관 별 상이": "접수기관�
 IF_CLOSED_RE = re.compile(r"(소진|마감)\s*시[^.※○ㅇ]{0,12}?(마감|종료|중단)")
 CLOSED_RE = re.compile(r"(접수|신청|모집|예산|사업)[^.,※○ㅇ)]{0,16}?(마감|종료|소진|중단)\s*(\([^)]*\))?\s*(되었음|됨|완료|$|[)\]\-.,])|마감\s*(완료|되었음)|소진으로\s*(인해|사업)")
 
+# 신청 기간의 날짜: '2026. 3. 3.', "'26년 3월", 앞에 나온 해를 이어받는 '3. 16.'
+DATE_RE = re.compile(r"(?:(?P<y>20\d\d|['’‘]\d\d|(?<!\d)\d\d(?=\s*년))\s*[.\-/년]\s*(?P<m>1[0-2]|0?[1-9])(?!\d|\s*(?:학|차|회|분|반))"
+                     r"(?:\s*[.\-/월]\s*(?P<d>3[01]|[12]\d|0?[1-9])(?!\d))?"
+                     r"|(?<![\d.])(?P<m2>1[0-2]|0?[1-9])\s*[.\-/월]\s*(?P<d2>3[01]|[12]\d|0?[1-9])?(?!\d))")
+ALWAYS_OPEN_RE = re.compile(r"매년|매월|매달|매주|상시|연중|수시|계속|변동|소진\s*시?\s*까지")
+NO_END_RE = re.compile(r"[.\s]*[일월]?\s*(?:\([^)]{1,3}\))?\s*(?:\d{1,2}:\d{2}|\d{1,2}시)?\s*(?:~|∼|～|부터|이후)")
+TEL_RE = re.compile(r"0\d{1,3}-\d{3,4}-\d{4}|0\d{8,11}|1\d{3}-\d{4}|1\d{7}|1\d{2,3}|\d{3,4}-\d{4}")
+
 # ---------- 금액 ----------
 UNITS = {"": 1, "천": 1_000, "만": 10_000, "십만": 100_000, "백만": 1_000_000, "천만": 10_000_000, "억": 100_000_000}
-AMOUNT_RE = re.compile(r"((?:매월|매달|월|연간|매년|연|1인당|가구당|세대당|1인)\s*)?(최대\s*)?(\d[\d,]*(?:\.\d+)?)\s*(천만|백만|십만|만|억|천)?\s*원")
-OTHER_MONEY_RE = re.compile(r"(사업비|예산|소득|재산|매출|자산|시가|가액)[^○ㅇ]{0,8}$")                       # 지원 금액이 아닌 돈 → 건너뛴다
-LIMIT_RE = re.compile(r"\s*(이하|미만|이상|초과)")
+AMOUNT_RE = re.compile(r"((?:매월|매달|(?<!개)월|연간|매년|연|1인당|가구당|세대당|1인|1일|(?:분기|반기|학기)[별당]|매\s?(?:분기|반기|학기))\s*)?(최대\s*)?(\d[\d,]*(?:\.\d+)?)\s*(천만|백만|십만|만|억|천)?\s*원")
+OTHER_MONEY_RE = re.compile(r"(사\s*업\s*비|지원\s*규모|예\s*산|소득|재산|매출|자산|시가|가액)[^○ㅇ]{0,8}$")                       # 지원 금액이 아닌 돈 → 건너뛴다
+LIMIT_RE = re.compile(r"\s*(?:,[^○ㅇ]{0,14}원\s*)?(이하|미만|이상|초과)")            # '청년 5천만원, 그 외 6천만원 이하'도 조건이다
 FOR_SOME_RE = re.compile(r"기준|\d\s*인\s*가구")                          # 가구원 수나 지역에 따라 다른 금액
-UNSURE_BEFORE_RE = re.compile(r"(~|∼|～|-|단가|비용\s*[:：]|요금|수수료|부담금?|납부|저축|적립|보증금|시급)[^○ㅇ가-힣]{0,4}$|당\s*$")      # 범위, 내가 내는 돈, 한 개당 값
-UNSURE_AFTER_RE = re.compile(r"\s*(\(?\s*/|\(일|에\s*이용|추가|~|∼|～)")
-MIN_AMOUNT = 10_000
+UNSURE_BEFORE_RE = re.compile(r"(~|∼|～|-|단가|비용\s*[:：]|요금|수수료|부담금?|납부|저축|적립|보증금|시급)[^○ㅇ가-힣]{0,4}$|(당|총)\s*$")      # 범위, 내가 내는 돈, 한 개당 값
+UNSURE_AFTER_RE = re.compile(r"\s*(\(?\s*/|\([일월연년]|에\s*이용|추가|~|∼|～)")
+PERIOD_RE = re.compile(r"매월|격월|매달|월별|분기|반기|학기|1일|일일|하루|매주|매년")      # 금액에 붙지 않고 가까이 있으면 얼마마다 주는지 헷갈린다
+MIXED_RE = re.compile(r"[\d억천백십만]\s*$")                                     # '1천5백만원'의 '1천'
+NO_WON_RE = re.compile(r"\d\s*(천만|백만|십만|만|억)(?!\s*원|\s*\d)")                # '출생시 100만, 월10만'처럼 '원' 없이 쓴 다른 금액
+NOT_GIVEN_RE = re.compile(r"캐시백|할인|인센티브|한도\s*내\s*\d|대출|융자|이차보전|안전보험|후유장해|상해\s*사망")      # 쓰거나 빌리는 돈, 사고가 났을 때의 돈
+MIN_AMOUNT, MAX_AMOUNT = 10_000, 100_000_000             # 1억원이 넘으면 한 사람이 아니라 사업 전체의 돈이다
 
 
 def _money(won: int) -> str:
@@ -35,28 +50,31 @@ def _money(won: int) -> str:
 
 def amount(item: dict) -> dict | None:
     """받는 돈이 분명할 때만 {"label": "월 최대", "value": "20만원"}. 금액이 여러 개이거나 헷갈리면 None."""
-    if item.get("support_type") not in ("현금", "이용권"):
+    if item.get("support_type") not in ("현금", "이용권") or len(item["benefit"]) >= CUT_AT or NOT_GIVEN_RE.search(item["name"] + item["benefit"]) \
+            or NO_WON_RE.search(item["benefit"]):
         return None
     text, found = re.sub(r"\s+", " ", item["benefit"]), {}
     for m in AMOUNT_RE.finditer(text):
-        before, after = text[max(0, m.start() - 16):m.start()], text[m.end():m.end() + 8]
+        before, after = text[max(0, m.start() - 16):m.start()], text[m.end():m.end() + 20]
         if OTHER_MONEY_RE.search(before) or LIMIT_RE.match(after):
             continue
         if FOR_SOME_RE.search(before) or UNSURE_BEFORE_RE.search(before) or UNSURE_AFTER_RE.match(after):
+            return None
+        if (not m[1] and not m[2] and MIXED_RE.search(before)) or (not PERIOD_RE.search(m[1] or "") and (m[1] or "").strip() not in ("월", "연", "연간")
+                                                                   and PERIOD_RE.search(before + " " + after[:12])):
             return None
         won = round(float(m[3].replace(",", "")) * UNITS[m[4] or ""])
         found.setdefault(won, " ".join(part.strip() for part in m.group(1, 2) if part) or "지원 금액")
     if len(found) != 1:
         return None
     (won, label), = found.items()
-    return {"label": label, "value": _money(won)} if won >= MIN_AMOUNT else None
+    return {"label": label, "value": _money(won)} if MIN_AMOUNT <= won <= MAX_AMOUNT else None
 
 
 # ---------- 글 ----------
-def _summary(item: dict) -> str:
-    text = re.sub(r"(^|\s)[○ㅇ●◦□■▶※*-]+(?=\s)", " ", " " + (item["summary"] or item["benefit"]))
-    text = " ".join(text.split())
-    return text if len(text) <= MAX_SUMMARY else text[:MAX_SUMMARY].rstrip() + "…"
+def _short(text: str, limit: int) -> str:
+    text = " ".join(re.sub(r"(^|\s)[○ㅇ●◦□■▶※*-]+(?=\s)", " ", " " + text).split())
+    return text if len(text) <= limit else text[:limit].rstrip() + "…"
 
 
 def _how(text: str) -> str:
@@ -65,23 +83,48 @@ def _how(text: str) -> str:
 
 
 def _contact(text: str) -> dict:
-    """'국토교통부/044-201-3640' → 이름과 전화번호. 0으로만 된 번호는 없는 번호다."""
-    first = text.split("||")[0].strip()
+    """'국토교통부/044-201-3640' → 이름과 전화번호. 0으로만 된 번호와 자료를 받을 때 끝이 잘린 번호는 버린다."""
+    first = re.sub(r"\(?(0\d{1,2})\)\s*(?=\d)", r"\1-", text.split("||")[0].strip())       # 051)209-0931 → 051-209-0931
     m = re.search(r"\d[\d-]{2,}$", first)
-    tel = m[0] if m and m[0].strip("0-") else ""
+    tel = m[0] if m and TEL_RE.fullmatch(m[0]) and m[0].strip("0-") else ""
     return {"name": (first[:m.start()] if m else first).strip(" /")[:40], "tel": tel}
 
 
-def _closed(item: dict) -> bool:
+def _is_over(text: str, today: date) -> bool:
+    """신청 기간의 마지막 날이 지났는가? 해마다 열거나 끝이 정해지지 않았거나 연도를 모르면 아니라고 본다."""
+    if ALWAYS_OPEN_RE.search(text):
+        return False
+    text = re.sub(r"(?<!\d)(20\d\d)(\d\d)(\d\d)(?!\d)", r"\1.\2.\3", text)
+    days, year, end = [], None, 0
+    for m in DATE_RE.finditer(text):
+        month, day = int(m["m"] or m["m2"]), m["d"] or m["d2"]
+        if m["y"]:
+            year = 2000 + int(m["y"][-2:])
+        elif year is None:
+            continue
+        last = calendar.monthrange(year, month)[1]
+        found = date(year, month, min(int(day), last) if day else last)
+        if not m["y"] and days and found < days[-1]:         # 12.1 ~ 1.15 처럼 해를 넘긴다
+            found = found.replace(year=year + 1, day=min(found.day, 28))
+        days.append(found)
+        end = m.end()
+    return bool(days) and max(days) < today and not NO_END_RE.match(text[end:])
+
+
+def _closed(item: dict, today: date) -> bool:
+    if _is_over(item["deadline"], today):
+        return True
     texts = (IF_CLOSED_RE.sub("", " ".join((item[field] or "").split())) for field in ("name", "summary", "benefit", "deadline"))
     return any(CLOSED_RE.search(text) for text in texts)
 
 
-def make(item: dict, judged: dict[str, str]) -> dict:
+def make(item: dict, judged: dict[str, str], today: date | None = None) -> dict:
+    today = today or datetime.now(timezone(timedelta(hours=9))).date()      # 한국 날짜
     labels = lambda result: [conditions.FIELD_LABELS[k] for k, v in judged.items() if v == result]
     first_category = (item.get("category") or "").split("||")[0]
     return {"id": item["id"], "name": item["name"], "link": item["link"], "org": item["org"],
             "kind": next((kind for word, kind in KINDS if word in first_category), "etc"),
-            "summary": _summary(item), "amount": amount(item), "how": _how(item["how_to_apply"]),
-            "deadline": DEADLINE.get(item["deadline"], item["deadline"])[:40], "contact": _contact(item["phone"]), "closed": _closed(item),
+            "summary": _short(item["summary"] or item["benefit"], MAX_SUMMARY), "amount": amount(item), "how": _how(item["how_to_apply"]),
+            "deadline": DEADLINE.get(item["deadline"]) or _short(item["deadline"], MAX_DEADLINE), "contact": _contact(item["phone"]),
+            "closed": _closed(item, today),
             "matched": labels("match"), "to_check": labels("unknown")}

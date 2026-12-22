@@ -99,9 +99,15 @@ $('statusList').append(...Object.entries(CONFIG.statuses).map(([name, label]) =>
   return b;
 }));
 $('addCancel').addEventListener('click', () => dialog.close());
+$('addSido').addEventListener('change', () => $('addSido').setCustomValidity(''));
 $('addForm').addEventListener('submit', e => {
   e.preventDefault();
   const age = $('addAge').value.trim(), sido = $('addSido').value;
+  if (!sido && $('addSigungu').value.trim()) {              // 시·군·구만으로는 어디인지 알 수 없다. 말없이 버리지 않는다
+    $('addSido').setCustomValidity('시·도도 함께 골라 주세요.');
+    $('addSido').reportValidity();
+    return;
+  }
   dialog.close();
   ask({ state: {
     ...state, asked: 0, status: picked,
@@ -133,7 +139,7 @@ function makeCard(src) {
 
   const facts = el('div', 'facts');
   const flag = (cls, mark, text) => { const f = el('span', cls); f.append(icon(mark, 18), text); facts.append(f); };
-  if (src.closed) flag('fit check', 'question', '올해 접수가 끝났을 수 있어요');
+  if (src.closed) flag('fit check', 'question', '지금은 접수가 끝났을 수 있어요');
   if (src.matched.length) flag('fit', 'check', src.matched.join(', ') + ' 맞음');
   if (src.to_check.length) flag('fit check', 'question', src.to_check.join(', ') + ' 확인 필요');
   const list = el('dl');
@@ -143,6 +149,7 @@ function makeCard(src) {
     contact.href = 'tel:' + src.contact.tel.replaceAll('-', '');
     contact.setAttribute('aria-label', `${src.contact.name || src.name} 전화 ${src.contact.tel}`);
   }
+  fact(list, '기관', src.org);
   fact(list, '신청', src.how);
   fact(list, '기한', src.deadline);
   fact(list, '문의', contact);
@@ -253,6 +260,7 @@ function showAnswer(data, changed) {
   }
   if (data.hits.length || data.others.length) showResult(makeResult(data), wrap);
   else if (changed && current) { current.home.append(current.node); current = null; resultsEl.replaceChildren(); place(); }      // 지난 조건의 결과를 남기지 않는다
+  return wrap;
 }
 /* 실패를 알리고, 다시 해 볼 만하면 버튼을 준다 */
 function addFailure(data, again) {
@@ -265,7 +273,8 @@ function addFailure(data, again) {
 
 /* 서버에 묻고 답을 돌려준다. 실패하면 mode가 unavailable이고, 다시 해 볼 만하면 retry가 true다 */
 async function request(body) {
-  busy = true; sendBtn.disabled = true; document.body.classList.add('busy');
+  busy = sendBtn.disabled = $('add').disabled = true;      // 조건 창을 열어 두면 방금 온 답을 덮어쓴다
+  document.body.classList.add('busy');
   const loading = el('div', 'msg bot typing');
   loading.append(el('i'), el('i'), el('i'), el('span', '', '찾는 중이에요'));
   messagesEl.append(loading);
@@ -284,7 +293,7 @@ async function request(body) {
     return { mode: 'unavailable', answer: ERROR_TEXT, retry: true };
   } finally {
     loading.remove();
-    busy = false; sendBtn.disabled = false; document.body.classList.remove('busy');
+    busy = sendBtn.disabled = $('add').disabled = false; document.body.classList.remove('busy');
   }
 }
 
@@ -301,16 +310,22 @@ async function ask(body, say, mine) {
     drawBar(); toBottom();
     return;
   }
-  document.querySelectorAll('.answers').forEach(b => b.remove());      // 지난 질문의 버튼은 없앤다
+  const waiting = !data.question && JSON.stringify(state) === JSON.stringify(data.state);      // 되묻기나 "고마워요": 앞의 질문은 아직 답을 기다린다
+  document.querySelectorAll('.answers').forEach(b => { if (!waiting || b.querySelector('.retry')) b.remove(); });      // 지난 질문의 버튼은 없앤다
   const facts = s => JSON.stringify([s.target, s.region, s.age, s.status, s.income, s.topic]);
   const changed = facts(state) !== facts(data.state);
   state = data.state;
-  asked = data.question ? data.question.field : null;
+  if (!waiting) asked = data.question ? data.question.field : null;
   if (data.hits.length || data.others.length) shown = [...data.hits, ...data.others].map(h => h.id);
   drawBar();
-  showAnswer(data, changed);
+  const answer = showAnswer(data, changed);
   mine.scrollIntoView({ block: 'start' });
   if (body.message && matchMedia('(hover: hover)').matches) input.focus();      // 휴대폰에서는 자판이 결과를 가리지 않게 둔다
+  else if (document.activeElement === document.body) {     // 누른 버튼이 사라졌다. 새 답에서 이어서 읽고 누르게 한다
+    const next = answer.querySelector('.askbox') || answer;
+    next.tabIndex = -1;
+    next.focus({ preventScroll: true });
+  }
 }
 
 $('form').addEventListener('submit', e => {

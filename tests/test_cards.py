@@ -1,6 +1,7 @@
 """혜택 자료를 화면 카드로 바꾸는 테스트."""
 import sys
 import unittest
+from datetime import date
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -25,7 +26,8 @@ class AmountTests(unittest.TestCase):
             ("이사비용 최대 5백만원 지원", ("최대", "500만원")),
             ("매월 70,000원 지급", ("매월", "7만원")),
             ("명절위로금 12,500원 지급", ("지원 금액", "12,500원")),
-            ("장려금 1.5억원 지급", ("지원 금액", "1억 5,000만원")),
+            ("장려금 0.5억원 지급", ("지원 금액", "5,000만원")),
+            ("사업화 자금 최대 1억원 지원", ("최대", "1억원")),
             ("월 7만원 지급. 7만원은 계좌로 입금", ("월", "7만원")),
         ):
             with self.subTest(benefit=benefit):
@@ -41,6 +43,34 @@ class AmountTests(unittest.TestCase):
                         "저소득층 10만원 추가지원", "4인 기준 662,500원 지급", "내용 없음", ""):
             with self.subTest(benefit=benefit):
                 self.assertIsNone(self.amount(benefit))
+
+    def test_period_next_to_the_amount_is_shown_or_hides_it(self):
+        for benefit, expected in (("1일 96,960원 지원", ("1일", "96,960원")), ("분기별 10만원 지급", ("분기별", "10만원")),
+                                  ("매학기 최대 100만원 지원", ("매학기 최대", "100만원")), ("학기당 최대 50만원 지원", ("학기당 최대", "50만원"))):
+            with self.subTest(benefit=benefit):
+                self.assertEqual(self.amount(benefit), expected)
+        for benefit in ("매월 말일에 10만원 지급", "10만원씩 매월 지급", "분기마다 신청하면 10만원", "격월로 5만원 수당 지급", "50,000원(월) 지급"):
+            with self.subTest(benefit=benefit):
+                self.assertIsNone(self.amount(benefit))
+
+    def test_amount_written_in_mixed_units_is_not_cut(self):
+        for benefit in ("1회 1천5백만원의 자립정착금 지급", "1동당 최대 2백5십만원", "총 1억 5,000만원 지급", "2만 5천원 지급"):
+            with self.subTest(benefit=benefit):
+                self.assertIsNone(self.amount(benefit))
+
+    def test_money_that_is_not_what_a_person_gets_is_not_shown(self):
+        for benefit in ("❍ 사 업 비 : 250백만원 ❍ 보험료 지원", "○ 지원규모 : 595,484천원 이내", "지역사랑상품권 사용 시 월 30만원 한도 내 10% 환급",
+                        "상생가맹점 캐시백(1~5%) 환급(월 최대 30만원)", "상품권 10% 할인 구매(월 60만원)", "자연재해로 상해 사망한 경우 1,000만원",
+                        "대출이자 최대 1.5% 지원(3억원 이내)", "❍ 예 산 액 : 400,000천원", "교복 및 체육복 400,000만원이내", "지구별 국고보조금 15억원 지원",
+                        "상금 총 19,000천원 지원", "출생시 100만, 월10만ⅹ20회 - 축하용품 15만원 지원",
+                        "연소득 청년 5천만원, 청년 외 6천만원, 신혼부부 7.5천만원 이하인 임차인"):
+            with self.subTest(benefit=benefit):
+                self.assertIsNone(self.amount(benefit))
+        self.assertIsNone(cards.amount(item(name="시민안전보험", benefit="최대 2,000만원 보장")))
+        self.assertEqual(self.amount("지역사랑상품권 100만원 지급"), ("지원 금액", "100만원"))
+
+    def test_text_cut_while_collecting_may_hide_another_amount(self):
+        self.assertIsNone(self.amount("월 최대 20만원 지원 " + "가" * 300))
 
     def test_only_cash_and_vouchers_have_an_amount(self):
         self.assertEqual(self.amount("연 20만원", "이용권"), ("연", "20만원"))
@@ -60,8 +90,11 @@ class TextTests(unittest.TestCase):
                          ["상시", "접수기관마다 다름", "매년 1월", ""])
 
     def test_contact(self):
-        for raw, expected in (("국토교통부/044-201-3640", ("국토교통부", "044-201-3640")), ("가/02-1-2||나/02-3-4", ("가", "02-1-2")),
+        for raw, expected in (("국토교통부/044-201-3640", ("국토교통부", "044-201-3640")), ("가/02-100-2000||나/02-300-4000", ("가", "02-100-2000")),
                               ("129", ("", "129")), ("해당지역 시군구청/0000000000", ("해당지역 시군구청", "")),
+                              ("연구소/051)209-0931", ("연구소", "051-209-0931")), ("가 (054) 979-8371", ("가", "054-979-8371")),
+                              ("콜센터/1588-0000", ("콜센터", "1588-0000")), ("가/0442013640", ("가", "0442013640")),
+                              ("강서구/02-2600-689", ("강서구", "")), ("가/052-7030-", ("가", "")), ("가/032", ("가", "")),       # 자료를 받을 때 끝이 잘린 번호
                               ("읍면동 주민센터", ("읍면동 주민센터", "")), ("", ("", ""))):
             with self.subTest(raw=raw):
                 contact = cards.make(item(phone=raw), {})["contact"]
@@ -72,6 +105,26 @@ class TextTests(unittest.TestCase):
         self.assertEqual(cards.make(item(summary="", benefit="- 월세 지원"), {})["summary"], "월세 지원")
         long = cards.make(item(summary="가나다 " * 80), {})["summary"]
         self.assertTrue(long.endswith("…") and len(long) <= cards.MAX_SUMMARY + 1)
+
+    def test_deadline_is_cut_with_a_mark(self):
+        deadline = lambda text: cards.make(item(deadline=text), {})["deadline"]
+        self.assertEqual(deadline("○ 1차 : 2월 ○ 2차 : 8월"), "1차 : 2월 2차 : 8월")
+        self.assertEqual(deadline("가" * 80), "가" * 80)
+        self.assertEqual(deadline("가" * 81), "가" * 80 + "…")
+
+    def test_benefit_whose_period_is_over_is_marked(self):
+        closed = lambda text: cards.make(item(deadline=text), {}, date(2026, 12, 22))["closed"]
+        for text in ("2025.6.11 ~ 6.24", "2026.01.01~2026.02.10", "2023-01-16~2023-02-10", "2026. 3. 3. ~ 3. 16.", "2025. 3. ~ 2025. 12.", "2025.11.14.까지",
+                     "'26년 3월 중", "’25. 7. 21. ~ '25. 11. 21", "(2026년 2학기) (1차) 2026년 5월 22일~6월 22일 (2차) 2026년 8월 12일~ 9월 9일",
+                     "2026. 3. 9.(월) 09:00 ~ 2026. 3. 23.(월) 18:00", "25년 신청기한 : 2025.2.1. ~ 2025.4.30.", "2026.12.21까지", "20250901~20251001", "2025.12.1 ~ 2026.1", "2025.12.1 ~ 1.15",
+                     "2025년 1월1일~12월 10일(예산 소진 시 조기 종료)"):
+            with self.subTest(text=text):
+                self.assertTrue(closed(text))
+        for text in ("2025.02.01~2026.12.31", "2026. 1. ~ 12.", "2026.12.22까지", "2026. 4월~", "2026.4.1부터", "2026-02 ~ 예산소진 시까지", "2026년", "공고 시(2027년 중)",
+                     "2025.2.1 ~ 2025.3.14(매년 상이함)", "매년 1월 2일 ~ 2월 1일", "상시신청(2025.1.1 시행)", "3월 2일 ~ 3월 31일", "",
+                     "매달 15일까지 제출(2026년 기준)", "2026.12.1 ~ 1.15", "2026.12.1 ~ 2027.1", "2026년 2학기", "2026.2.2 선착순(예산 소진시까지)", "20260101~20261231"):
+            with self.subTest(text=text):
+                self.assertFalse(closed(text))
 
     def test_benefit_that_says_it_is_closed_is_marked(self):
         for text in ("※ 2026년도 사업 예산이 조기 소진('26. 9.)되었음을 알려 드립니다", "2025년 대상자 모집 마감", "※ 26년 선착순 마감완료",

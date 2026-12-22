@@ -8,6 +8,8 @@
 | `scenarios.json` | 대화 상황 20개와 알맞은 혜택(`answers`). 결과를 보고 원인을 찾는 데 썼으므로 이제는 연습용 | AI 여러 개가 모두 일치할 때까지 교차 판정 (아래) |
 | `scenarios2.json` | 새 대화 상황 20개. AI가 고르기를 넣은 뒤 세 버전을 비교하는 최종 문제 | 지금까지의 결과와 기존 문제를 모르는 AI가 상황을 썼다. 기존과 거의 같은 3개만 다시 쓰게 했고, 평가를 돌리기 전에 확정했다. 정답은 평가 뒤에 AI 여러 개가 모두 일치할 때까지 교차 판정했다 (아래) |
 | `results/picking.json` | `scenarios2.json`과 `extraction.json`을 푼 결과 원본. `python eval/score.py eval/results/picking.json`으로 채점한다 | |
+| `results/picking-votes.json` | `scenarios2.json` 혜택 153개의 판정 기록. 차례(1~3차)마다 네 AI의 답 | |
+| `results/extraction-history.json` | `extraction.json`의 첫 결과와 두 번째 결과. 세 번째는 `picking.json`에 있다 | |
 
 결과와 틀린 사례는 [평가 기록](../docs/process/evaluation.md)에 있다.
 

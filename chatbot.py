@@ -31,6 +31,9 @@ SEE_CARD = "정확한 내용은 카드의 '자세히 보기'나 문의처에서 
 KEEP_GOING = "네, 더 찾고 싶은 혜택이 있으면 편하게 말씀해 주세요."
 # 혜택 설명("20만원을 받을 수 있습니다")은 두고, 이 사용자의 자격을 단정하는 말만 막는다
 JUDGING_RE = re.compile(r"받으실 수 있(?!는지|을지)|자격이 (됩니다|돼요|되세요|있으)|대상이(세요|십니다)")
+# 자기가 받을 수 있는지 묻거나 AI가 "네"로 답하면, 혜택 설명 같은 말도 자격을 단정하는 뜻이 된다
+ASKS_ABOUT_ME_RE = re.compile(r"받을 수|받나|될까|되나|돼요|되요|대상|자격|해당|가능")
+SAYS_YES_RE = re.compile(r"(네|예|그럼요|물론)[\s,.!]")
 QUESTION_TEXT = {
     "topic": "어떤 도움을 찾고 계세요?",
     "region": "지역마다 따로 주는 혜택이 있어요. 어디에 사세요?",
@@ -111,7 +114,9 @@ def _detail(items: list[dict], chat, message: str) -> tuple[str, int]:
             f" / 신청: {it['how_to_apply']} / 기한: {it['deadline']} / 문의: {it['phone']}" for n, it in enumerate(items, 1)]
     context = "[자료]\n" + "\n".join(rows)
     text, tokens, _ = chat([{"role": "system", "content": DETAIL_PROMPT + "\n\n" + context}, {"role": "user", "content": message}])
-    return (text.strip() if picker.is_safe(text.strip(), context + message, JUDGING_RE) else SEE_CARD), tokens
+    text = text.strip()
+    judging = picker.PROMISE_RE if ASKS_ABOUT_ME_RE.search(message) or SAYS_YES_RE.match(text) else JUDGING_RE
+    return (text if picker.is_safe(text, context + message, judging) else SEE_CARD), tokens
 
 
 # ---------- 한 번의 대화 ----------

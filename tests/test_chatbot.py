@@ -192,6 +192,19 @@ class TurnTests(TurnBase):
         for bad in ("고객님은 받으실 수 있어요.", "자격이 됩니다.", "매달 20만원을 줘요."):
             self.assertEqual(detail(bad), chatbot.SEE_CARD)
 
+    def test_detail_answer_never_judges_when_asked_about_oneself(self):
+        def detail(message, text):
+            cache._store.clear()
+            return self.turn({"message": message, "state": state(topic="월세"), "shown": ["y1"]}, understood(intent="detail"), (text, 20, "m"))["answer"]
+        for message in ("저도 받을 수 있어요?", "저 해당되나요", "제가 대상이에요?", "신청하면 될까요?"):
+            for bad in ("받을 수 있습니다.", "신청 대상입니다."):
+                with self.subTest(message=message, bad=bad):
+                    self.assertEqual(detail(message, bad), chatbot.SEE_CARD)
+        for bad in ("네, 받을 수 있습니다", "네, 28살이시면 이 혜택을 받을 수 있어요", "예. 신청 대상입니다"):
+            with self.subTest(bad=bad):
+                self.assertEqual(detail("이거 어때요, 28살인데", bad), chatbot.SEE_CARD)
+        self.assertEqual(detail("저도 받을 수 있어요?", "월세를 지원하는 제도예요."), "월세를 지원하는 제도예요.")
+
     def test_greeting_asks_what_to_find(self):
         r = self.turn({"message": "안녕하세요"}, understood(intent="other"))
         self.assertEqual((r["hits"], r["question"]["field"], self.ai.call_count), ([], "topic", 1))
