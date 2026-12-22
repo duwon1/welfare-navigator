@@ -11,10 +11,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import cache  # noqa: E402
 import chatbot  # noqa: E402
+import gov  # noqa: E402
 import limits  # noqa: E402
 import privacy  # noqa: E402
-
-PICK_QUESTION = "매달 용돈처럼 나오는 돈 없을까요"   # 키워드로 못 찾아 AI를 두 번 부르는 질문
 
 
 def env(**values):
@@ -49,43 +48,15 @@ class DemoCodeTests(Base):
 
 
 class DailyLimitTests(Base):
-    def test_51st_is_refused(self):
+    def test_101st_is_refused(self):
         with env():
-            self.assertEqual([limits.take_daily() for _ in range(51)].count(True), 50)
+            self.assertEqual([limits.take_daily() for _ in range(101)].count(True), 100)
 
     def test_resets_at_korean_midnight(self):
         before = datetime(2026, 12, 22, 14, 59, tzinfo=timezone.utc)
         after = datetime(2026, 12, 22, 15, 0, tzinfo=timezone.utc)
         with env(AI_DAILY_LIMIT="1"):
             self.assertEqual([limits.take_daily(t) for t in (before, before, after)], [True, False, True])
-
-    def test_one_turn_with_two_ai_calls_counts_once(self):
-        replies = iter([("[0]", 50, "m"), ("답변", 100, "m")])
-        with env(AI_DAILY_LIMIT="1"), \
-             mock.patch.object(chatbot.llm, "chat", side_effect=lambda *a, **k: next(replies)):
-            self.assertEqual(chatbot.answer(PICK_QUESTION, [])["mode"], "ai")
-            self.assertFalse(limits.take_daily())
-
-    def test_over_limit_still_shows_results(self):
-        with env(AI_DAILY_LIMIT="0"), mock.patch.object(chatbot.llm, "chat") as chat:
-            result = chatbot.answer("아기가 태어났어요", [])
-        self.assertEqual(result["mode"], "search-only")
-        self.assertTrue(result["sources"])
-        chat.assert_not_called()
-
-
-class NoAiVisitorTests(Base):
-    def test_gets_results_without_ai_and_without_using_the_limit(self):
-        with env(AI_DAILY_LIMIT="1"), mock.patch.object(chatbot.llm, "chat") as chat:
-            self.assertEqual(chatbot.answer("아기가 태어났어요", [], use_ai=False)["mode"], "search-only")
-            self.assertEqual(chatbot.answer(PICK_QUESTION, [], use_ai=False)["mode"], "not-found")
-            self.assertTrue(limits.take_daily())
-        chat.assert_not_called()
-
-    def test_search_only_answer_is_not_cached_for_ai_user(self):
-        with env(), mock.patch.object(chatbot.llm, "chat", return_value=("답변", 100, "m")):
-            chatbot.answer("아기가 태어났어요", [], use_ai=False)
-            self.assertEqual(chatbot.answer("아기가 태어났어요", [])["mode"], "ai")
 
 
 class PrivacyTests(Base):
@@ -106,11 +77,18 @@ class PrivacyTests(Base):
         self.assertLess(time.perf_counter() - start, 0.5)
 
     def test_ai_never_receives_resident_number(self):
-        history = [{"role": "user", "content": "저는 900101-1234567 이에요"}]
-        with env(), mock.patch.object(chatbot.llm, "chat", return_value=("답변", 100, "m")) as chat:
-            chatbot.answer("아기가 태어났어요 900101-1234567", history)
+        with env(), mock.patch.object(chatbot, "_gov", gov.GovIndex([], "2026-12-22")), \
+                mock.patch.object(chatbot.llm, "chat", side_effect=chatbot.llm.LLMUnavailable("x")) as chat:
+            chatbot.turn({"message": "아기가 태어났어요 900101-1234567", "state": {"topic": "900101-1234567", "need": "900101-1234567"}})
         chat.assert_called()
-        self.assertNotIn("1234567", str(chat.call_args))
+        self.assertNotIn("1234567", str(chat.call_args_list))
+        item = {"id": "1", "name": "월세 지원", "summary": "월세", "target": "", "benefit": "월세", "how_to_apply": "", "deadline": "", "org": "국토교통부",
+                "org_type": "중앙행정기관", "category": "", "user_type": "", "support_type": "현금", "phone": "", "link": "", "views": 0, "cond": None}
+        with env(), mock.patch.object(chatbot, "_gov", gov.GovIndex([item], "2026-12-22")), \
+                mock.patch.object(chatbot.llm, "chat", side_effect=chatbot.llm.LLMUnavailable("x")) as chat:      # 버튼: 처음에 한 말을 다시 보낸다
+            chatbot.turn({"state": {"topic": "월세", "need": "월세가 부담돼요 900101-1234567"}})
+        self.assertIn("월세가 부담돼요", str(chat.call_args_list))
+        self.assertNotIn("1234567", str(chat.call_args_list))
 
 
 if __name__ == "__main__":

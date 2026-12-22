@@ -5,7 +5,7 @@ import threading
 from datetime import datetime, timedelta, timezone
 
 KST = timezone(timedelta(hours=9))
-DEFAULT_DAILY_LIMIT = 50
+DEFAULT_DAILY_LIMIT = 100
 _lock = threading.Lock()
 _day = None
 _used = 0

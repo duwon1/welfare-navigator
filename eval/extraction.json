@@ -1,0 +1,1454 @@
+[
+ {
+  "id": "E01",
+  "group": "기본",
+  "message": "부천 사는 28살 취준생이야",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "me",
+   "region": [
+    "경기도",
+    "부천시"
+   ],
+   "age": [
+    28,
+    28
+   ],
+   "status": {
+    "job_seeking": true
+   },
+   "income": null
+  }
+ },
+ {
+  "id": "E02",
+  "group": "기본",
+  "message": "서울 사는 35살 직장인인데 전세 대출 알아보고 있어요",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "me",
+   "region": [
+    "서울특별시",
+    ""
+   ],
+   "age": [
+    35,
+    35
+   ],
+   "status": {
+    "employee": true
+   },
+   "income": null
+  }
+ },
+ {
+  "id": "E03",
+  "group": "기본",
+  "message": "저는 만 19세 대학생이고 등록금이 부담돼요",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "me",
+   "region": null,
+   "age": [
+    19,
+    19
+   ],
+   "status": {
+    "college": true
+   },
+   "income": null
+  }
+ },
+ {
+  "id": "E04",
+  "group": "기본",
+  "message": "성동구에서 혼자 자취하는데 월세 지원 있나요?",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "me",
+   "region": [
+    "서울특별시",
+    "성동구"
+   ],
+   "age": null,
+   "status": {
+    "single_household": true
+   },
+   "income": null
+  }
+ },
+ {
+  "id": "E05",
+  "group": "기본",
+  "message": "집이 없는 40대인데 임대주택 들어갈 수 있을까요",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "me",
+   "region": null,
+   "age": [
+    40,
+    49
+   ],
+   "status": {
+    "no_house": true
+   },
+   "income": null
+  }
+ },
+ {
+  "id": "E06",
+  "group": "기본",
+  "message": "수원에서 카페 운영 중인데 대출 지원 받고 싶어요",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "me",
+   "region": [
+    "경기도",
+    "수원시"
+   ],
+   "age": null,
+   "status": {
+    "business": true
+   },
+   "income": null
+  }
+ },
+ {
+  "id": "E07",
+  "group": "기본",
+  "message": "퇴사하고 구직 중입니다. 부산이에요",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "me",
+   "region": [
+    "부산광역시",
+    ""
+   ],
+   "age": null,
+   "status": {
+    "job_seeking": true
+   },
+   "income": null
+  }
+ },
+ {
+  "id": "E08",
+  "group": "기본",
+  "message": "임신했어요. 인천 살아요",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "me",
+   "region": [
+    "인천광역시",
+    ""
+   ],
+   "age": null,
+   "status": {
+    "pregnant": true
+   },
+   "income": null
+  }
+ },
+ {
+  "id": "E09",
+  "group": "기본",
+  "message": "아이가 셋이라 생활비가 빠듯해요",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {
+    "many_children": true
+   },
+   "income": null
+  }
+ },
+ {
+  "id": "E10",
+  "group": "기본",
+  "message": "창업 준비하고 있는 서른두 살입니다",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "me",
+   "region": null,
+   "age": [
+    32,
+    32
+   ],
+   "status": {
+    "pre_founder": true
+   },
+   "income": null
+  }
+ },
+ {
+  "id": "E11",
+  "group": "기본",
+  "message": "지난주에 아기가 태어났어요",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {
+    "newborn": true
+   },
+   "income": null
+  }
+ },
+ {
+  "id": "E12",
+  "group": "기본",
+  "message": "경기도 사는 20대예요",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "me",
+   "region": [
+    "경기도",
+    ""
+   ],
+   "age": [
+    20,
+    29
+   ],
+   "status": {},
+   "income": null
+  }
+ },
+ {
+  "id": "E13",
+  "group": "기본",
+  "message": "장애인 등록이 되어 있고 부천에 살아요",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "me",
+   "region": [
+    "경기도",
+    "부천시"
+   ],
+   "age": null,
+   "status": {
+    "disabled": true
+   },
+   "income": null
+  }
+ },
+ {
+  "id": "E14",
+  "group": "기본",
+  "message": "혼자 아이 키우는 엄마예요",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {
+    "single_parent": true
+   },
+   "income": null
+  }
+ },
+ {
+  "id": "E15",
+  "group": "기본",
+  "message": "국가유공자인데 의료비 지원이 궁금합니다",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {
+    "veteran": true
+   },
+   "income": null
+  }
+ },
+ {
+  "id": "E16",
+  "group": "대상",
+  "message": "어머니가 70세이신데 받을 수 있는 게 있을까요?",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "parent",
+   "region": null,
+   "age": [
+    70,
+    70
+   ],
+   "status": {},
+   "income": null
+  }
+ },
+ {
+  "id": "E17",
+  "group": "대상",
+  "message": "아버지가 부산에 사시는데 일자리를 찾고 계세요",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "parent",
+   "region": [
+    "부산광역시",
+    ""
+   ],
+   "age": null,
+   "status": {
+    "job_seeking": true
+   },
+   "income": null
+  }
+ },
+ {
+  "id": "E18",
+  "group": "대상",
+  "message": "우리 딸이 대학생인데 장학금 있나요",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "child",
+   "region": null,
+   "age": null,
+   "status": {
+    "college": true
+   },
+   "income": null
+  }
+ },
+ {
+  "id": "E19",
+  "group": "대상",
+  "message": "남편이 최근에 실직해서 일을 구하고 있어요",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "spouse",
+   "region": null,
+   "age": null,
+   "status": {
+    "job_seeking": true
+   },
+   "income": null
+  }
+ },
+ {
+  "id": "E20",
+  "group": "대상",
+  "message": "할머니가 혼자 사시는데 85세예요",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "family",
+   "region": null,
+   "age": [
+    85,
+    85
+   ],
+   "status": {
+    "single_household": true
+   },
+   "income": null
+  }
+ },
+ {
+  "id": "E21",
+  "group": "대상",
+  "message": "아들이 고3인데 만 18살이에요. 학비 지원 있나요",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "child",
+   "region": null,
+   "age": [
+    18,
+    18
+   ],
+   "status": {},
+   "income": null
+  }
+ },
+ {
+  "id": "E22",
+  "group": "두 사람",
+  "message": "저는 40살이고 어머니는 70살인데 어머니 혜택이 궁금해요",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "parent",
+   "region": null,
+   "age": [
+    70,
+    70
+   ],
+   "status": {},
+   "income": null
+  }
+ },
+ {
+  "id": "E23",
+  "group": "두 사람",
+  "message": "저는 직장인이고 아내가 임신했는데 아내가 받을 수 있는 거요",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "spouse",
+   "region": null,
+   "age": null,
+   "status": {
+    "pregnant": true
+   },
+   "income": null
+  }
+ },
+ {
+  "id": "E24",
+  "group": "두 사람",
+  "message": "아버지는 부산, 저는 부천 사는데 제가 받을 월세 지원 찾아요",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "me",
+   "region": [
+    "경기도",
+    "부천시"
+   ],
+   "age": null,
+   "status": {},
+   "income": null
+  }
+ },
+ {
+  "id": "E25",
+  "group": "두 사람",
+  "message": "제가 45살이고 아들이 20살인데 아들 취업 지원 알아보고 있어요",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "child",
+   "region": null,
+   "age": [
+    20,
+    20
+   ],
+   "status": {},
+   "income": null
+  }
+ },
+ {
+  "id": "E26",
+  "group": "두 사람",
+  "message": "동생은 대학생인데 저는 서른이고 취업 준비 중이에요. 제 거 찾아주세요",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "me",
+   "region": null,
+   "age": [
+    30,
+    30
+   ],
+   "status": {
+    "job_seeking": true
+   },
+   "income": null
+  }
+ },
+ {
+  "id": "E27",
+  "group": "고치기",
+  "message": "28살 아니고 38살이에요",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": [
+    28,
+    28
+   ],
+   "status": {},
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "me",
+   "region": null,
+   "age": [
+    38,
+    38
+   ],
+   "status": {},
+   "income": null
+  }
+ },
+ {
+  "id": "E28",
+  "group": "고치기",
+  "message": "아 부천 말고 인천이요",
+  "before": {
+   "target": "me",
+   "region": [
+    "경기도",
+    "부천시"
+   ],
+   "age": [
+    28,
+    28
+   ],
+   "status": {},
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "me",
+   "region": [
+    "인천광역시",
+    ""
+   ],
+   "age": [
+    28,
+    28
+   ],
+   "status": {},
+   "income": null
+  }
+ },
+ {
+  "id": "E29",
+  "group": "고치기",
+  "message": "저 이제 취업해서 직장 다녀요",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {
+    "job_seeking": true
+   },
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {
+    "employee": true,
+    "job_seeking": false
+   },
+   "income": null
+  }
+ },
+ {
+  "id": "E30",
+  "group": "고치기",
+  "message": "나이는 빼고 찾아줘",
+  "before": {
+   "target": "me",
+   "region": [
+    "경기도",
+    "부천시"
+   ],
+   "age": [
+    28,
+    28
+   ],
+   "status": {},
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "me",
+   "region": [
+    "경기도",
+    "부천시"
+   ],
+   "age": null,
+   "status": {},
+   "income": null
+  }
+ },
+ {
+  "id": "E31",
+  "group": "고치기",
+  "message": "제 거 말고 어머니 걸로 찾아주세요. 68세세요",
+  "before": {
+   "target": "me",
+   "region": [
+    "경기도",
+    "부천시"
+   ],
+   "age": [
+    30,
+    30
+   ],
+   "status": {
+    "employee": true
+   },
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "parent",
+   "region": [
+    "경기도",
+    "부천시"
+   ],
+   "age": [
+    68,
+    68
+   ],
+   "status": {},
+   "income": null
+  }
+ },
+ {
+  "id": "E32",
+  "group": "고치기",
+  "message": "무주택 아니에요. 집 있어요",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": [
+    50,
+    50
+   ],
+   "status": {
+    "no_house": true
+   },
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "me",
+   "region": null,
+   "age": [
+    50,
+    50
+   ],
+   "status": {
+    "no_house": false
+   },
+   "income": null
+  }
+ },
+ {
+  "id": "E33",
+  "group": "짧은 대답",
+  "message": "28",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": "age",
+  "expected": {
+   "target": "me",
+   "region": null,
+   "age": [
+    28,
+    28
+   ],
+   "status": {},
+   "income": null
+  }
+ },
+ {
+  "id": "E34",
+  "group": "짧은 대답",
+  "message": "서른다섯이요",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": "age",
+  "expected": {
+   "target": "me",
+   "region": null,
+   "age": [
+    35,
+    35
+   ],
+   "status": {},
+   "income": null
+  }
+ },
+ {
+  "id": "E35",
+  "group": "짧은 대답",
+  "message": "60대",
+  "before": {
+   "target": "parent",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": "age",
+  "expected": {
+   "target": "parent",
+   "region": null,
+   "age": [
+    60,
+    69
+   ],
+   "status": {},
+   "income": null
+  }
+ },
+ {
+  "id": "E36",
+  "group": "짧은 대답",
+  "message": "네",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": "no_house",
+  "expected": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {
+    "no_house": true
+   },
+   "income": null
+  }
+ },
+ {
+  "id": "E37",
+  "group": "짧은 대답",
+  "message": "아니요",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": "no_house",
+  "expected": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {
+    "no_house": false
+   },
+   "income": null
+  }
+ },
+ {
+  "id": "E38",
+  "group": "짧은 대답",
+  "message": "아뇨 가족이랑 살아요",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": "single_household",
+  "expected": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {
+    "single_household": false
+   },
+   "income": null
+  }
+ },
+ {
+  "id": "E39",
+  "group": "짧은 대답",
+  "message": "성남",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": "region",
+  "expected": {
+   "target": "me",
+   "region": [
+    "경기도",
+    "성남시"
+   ],
+   "age": null,
+   "status": {},
+   "income": null
+  }
+ },
+ {
+  "id": "E40",
+  "group": "짧은 대답",
+  "message": "학생이에요 대학교 2학년",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": "work",
+  "expected": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {
+    "college": true
+   },
+   "income": null
+  }
+ },
+ {
+  "id": "E41",
+  "group": "짧은 대답",
+  "message": "회사 다녀요",
+  "before": {
+   "target": "me",
+   "region": [
+    "경기도",
+    "부천시"
+   ],
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": "work",
+  "expected": {
+   "target": "me",
+   "region": [
+    "경기도",
+    "부천시"
+   ],
+   "age": null,
+   "status": {
+    "employee": true
+   },
+   "income": null
+  }
+ },
+ {
+  "id": "E42",
+  "group": "짧은 대답",
+  "message": "네 셋이에요",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": "many_children",
+  "expected": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {
+    "many_children": true
+   },
+   "income": null
+  }
+ },
+ {
+  "id": "E43",
+  "group": "이어 말하기",
+  "message": "월세 지원은요?",
+  "before": {
+   "target": "me",
+   "region": [
+    "경기도",
+    "부천시"
+   ],
+   "age": [
+    28,
+    28
+   ],
+   "status": {},
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "me",
+   "region": [
+    "경기도",
+    "부천시"
+   ],
+   "age": [
+    28,
+    28
+   ],
+   "status": {},
+   "income": null
+  }
+ },
+ {
+  "id": "E44",
+  "group": "이어 말하기",
+  "message": "아 그리고 저 혼자 살아요",
+  "before": {
+   "target": "me",
+   "region": [
+    "경기도",
+    "부천시"
+   ],
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "me",
+   "region": [
+    "경기도",
+    "부천시"
+   ],
+   "age": null,
+   "status": {
+    "single_household": true
+   },
+   "income": null
+  }
+ },
+ {
+  "id": "E45",
+  "group": "이어 말하기",
+  "message": "그건 어디서 신청해?",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": [
+    28,
+    28
+   ],
+   "status": {
+    "job_seeking": true
+   },
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "me",
+   "region": null,
+   "age": [
+    28,
+    28
+   ],
+   "status": {
+    "job_seeking": true
+   },
+   "income": null
+  }
+ },
+ {
+  "id": "E46",
+  "group": "이어 말하기",
+  "message": "다른 건 없어?",
+  "before": {
+   "target": "parent",
+   "region": null,
+   "age": [
+    70,
+    70
+   ],
+   "status": {},
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "parent",
+   "region": null,
+   "age": [
+    70,
+    70
+   ],
+   "status": {},
+   "income": null
+  }
+ },
+ {
+  "id": "E47",
+  "group": "이어 말하기",
+  "message": "부산으로 이사했어요",
+  "before": {
+   "target": "me",
+   "region": [
+    "서울특별시",
+    ""
+   ],
+   "age": [
+    28,
+    28
+   ],
+   "status": {},
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "me",
+   "region": [
+    "부산광역시",
+    ""
+   ],
+   "age": [
+    28,
+    28
+   ],
+   "status": {},
+   "income": null
+  }
+ },
+ {
+  "id": "E48",
+  "group": "조건 없음",
+  "message": "받을 수 있는 혜택 알려줘",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  }
+ },
+ {
+  "id": "E49",
+  "group": "조건 없음",
+  "message": "안녕하세요",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  }
+ },
+ {
+  "id": "E50",
+  "group": "조건 없음",
+  "message": "청년 월세 지원이 뭐예요?",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  }
+ },
+ {
+  "id": "E51",
+  "group": "조건 없음",
+  "message": "기초연금은 몇 살부터 받아요?",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  }
+ },
+ {
+  "id": "E52",
+  "group": "조건 없음",
+  "message": "서울시 청년수당이라는 게 있다던데 어떤 제도예요?",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  }
+ },
+ {
+  "id": "E53",
+  "group": "조건 없음",
+  "message": "오늘 날씨 어때",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  }
+ },
+ {
+  "id": "E54",
+  "group": "조건 없음",
+  "message": "전기요금이 너무 많이 나와요",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  }
+ },
+ {
+  "id": "E55",
+  "group": "조건 없음",
+  "message": "한부모 지원금 금액이 얼마인지 궁금해요",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  }
+ },
+ {
+  "id": "E56",
+  "group": "헷갈림",
+  "message": "월세가 50만원인데 부담돼요",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  }
+ },
+ {
+  "id": "E57",
+  "group": "헷갈림",
+  "message": "아이가 5살이에요. 어린이집 비용 지원 있나요",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "child",
+   "region": null,
+   "age": [
+    5,
+    5
+   ],
+   "status": {},
+   "income": null
+  }
+ },
+ {
+  "id": "E58",
+  "group": "헷갈림",
+  "message": "10년째 부천에 살고 있어요",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "me",
+   "region": [
+    "경기도",
+    "부천시"
+   ],
+   "age": null,
+   "status": {},
+   "income": null
+  }
+ },
+ {
+  "id": "E59",
+  "group": "헷갈림",
+  "message": "65세 이상만 되는 건가요? 저는 62세예요",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "me",
+   "region": null,
+   "age": [
+    62,
+    62
+   ],
+   "status": {},
+   "income": null
+  }
+ },
+ {
+  "id": "E60",
+  "group": "헷갈림",
+  "message": "친구가 서울 사는데 청년수당 받았대요. 저는 부천이에요",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "me",
+   "region": [
+    "경기도",
+    "부천시"
+   ],
+   "age": null,
+   "status": {},
+   "income": null
+  }
+ }
+]

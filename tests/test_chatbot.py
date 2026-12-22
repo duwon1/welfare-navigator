@@ -1,4 +1,5 @@
-"""실행: python -m unittest discover -s tests -v   (AI는 가짜로 대체하므로 API 키가 필요 없다)"""
+"""대화 한 번을 처리하는 흐름 테스트. 실행: python -m unittest discover -s tests -v   (AI는 가짜, API 키 불필요)"""
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -8,256 +9,359 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import cache  # noqa: E402
 import chatbot  # noqa: E402
+import conditions  # noqa: E402
+import gov  # noqa: E402
+import limits  # noqa: E402
 import llm  # noqa: E402
-from search import load_benefits, search  # noqa: E402
-
-BENEFITS = load_benefits()
-
-# 질문 → 결과에 반드시 들어가야 하는 혜택 이름의 일부
-SEARCH_CASES = {
-    "대학생인데 등록금이 너무 부담돼요": "국가장학금",
-    "취업 준비 중인데 받을 수 있는 지원 알려줘": "국민취업지원제도",
-    "아기가 태어났어요": "첫만남이용권",
-    "혼자 아이 키우는데 지원 있나요?": "한부모",
-    "자영업하다 폐업했는데 도움받을 수 있어?": "희망리턴",
-    "65세 넘은 우리 어머니 받을 수 있는 거 있어?": "기초연금",
-    "퇴사했는데 실업급여 받을 수 있나요": "실업급여",
-    "임신했어요 병원비 지원 있나요": "국민행복카드",
-    "겨울에 난방비가 너무 많이 나와요": "에너지바우처",
-    "전세사기 당한 것 같아요": "전세사기",
-    "빚 때문에 힘들어요": "채무조정",
-    "부모님이 치매가 의심돼요": "치매",
-    "육아휴직 급여 알려줘": "육아휴직",
-    "장애인연금 신청하려면": "장애인연금",
-    "수술비가 너무 많이 나왔어요": "재난적의료비",
-}
-# 키워드 검색에서는 아무것도 나오면 안 되는 질문 (오탐 방지)
-NO_HIT_CASES = [
-    "오늘 날씨 어때",
-    "비트코인 추천해줘",
-    "21세 모집 공고 알려줘",              # '1세'가 '21세'에 걸리면 안 됨
-    "창업 아이디어 추천해줘",              # '아이'가 '아이디어'에 걸리면 안 됨
-]
 
 
-class SearchTests(unittest.TestCase):
-    def test_expected_benefit_is_found(self):
-        for q, expected in SEARCH_CASES.items():
-            with self.subTest(q=q):
-                names = [b["name"] for b in search(q, BENEFITS)]
-                self.assertTrue(any(expected in n for n in names), f"{q!r} → {names}")
-
-    def test_no_false_positive(self):
-        for q in NO_HIT_CASES:
-            with self.subTest(q=q):
-                names = [b["name"] for b in search(q, BENEFITS)]
-                # 창업은 소상공인 정책자금 키워드라 허용, 그 외 엉뚱한 혜택이 나오면 안 된다
-                bad = [n for n in names if "소상공인" not in n]
-                self.assertEqual(bad, [], f"{q!r} → {names}")
-
-    def test_data_fields(self):
-        required = {"name", "category", "target", "region", "summary", "how_to_apply", "link", "keywords"}
-        for b in BENEFITS:
-            with self.subTest(name=b["name"]):
-                self.assertTrue(required <= set(b), "필수 필드 누락")
-                self.assertTrue(b["link"].startswith("https://"))
-                self.assertTrue(b["keywords"])
+def item(id, name, age=(0, 120), flags=("JA0322", "JA0410"), org="보건복지부", org_type="중앙행정기관", how="주민센터 방문"):
+    return {"id": id, "name": name, "summary": name + " 요약", "target": "", "benefit": name + " 내용", "how_to_apply": how,
+            "deadline": "상시", "org": org, "org_type": org_type, "category": "주거", "user_type": "개인", "support_type": "현금",
+            "phone": "129", "link": "https://www.gov.kr/" + id, "views": 0, "cond": {"age": list(age), "flags": list(flags)}}
 
 
-class ChatbotFlowTests(unittest.TestCase):
+ITEMS = [item(f"y{i}", f"월세 지원 청년 {i}", age=(19, 34)) for i in range(6)]
+ITEMS += [item(f"o{i}", f"월세 지원 어르신 {i}", age=(65, 120)) for i in range(6)]
+ITEMS += [item("b1", "부천 월세 지원", org="경기도 부천시", org_type="시군구", age=(19, 34))]
+ITEMS += [item(f"f{i}", f"문화 체육 {i}") for i in range(30)]
+
+
+def state(**values):
+    return conditions.clean_state(values)
+
+
+def understood(**reply):
+    return json.dumps({"intent": "search", "set": [], "topic": None, **reply}, ensure_ascii=False), 50, "m"
+
+
+def picked(*numbers, text="골랐어요."):
+    return json.dumps({"picks": [{"number": n, "gives": "", "fit": "직접"} for n in numbers], "text": text}, ensure_ascii=False), 40, "m"
+
+
+class TurnBase(unittest.TestCase):
     def setUp(self):
-        cache._store.clear()
+        for clear in (cache._store.clear, limits.reset):
+            clear()
+            self.addCleanup(clear)
+        patcher = mock.patch.object(chatbot, "_gov", gov.GovIndex(ITEMS, "2026-12-22"))
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
-    def test_ai_answer_has_disclaimer_and_sources(self):
-        with mock.patch.object(chatbot.llm, "chat", return_value=("답변", 100, "m")):
-            r = chatbot.answer("대학생 등록금 지원", [])
-        self.assertEqual(r["mode"], "ai")
-        self.assertIn("참고용", r["answer"])
-        self.assertTrue(r["sources"])
-        self.assertEqual(r["tokens"], 100)
-
-    def test_fallback_when_llm_unavailable(self):
-        with mock.patch.object(chatbot.llm, "chat", side_effect=llm.LLMUnavailable("limit")):
-            r = chatbot.answer("대학생 등록금 지원", [])
-        self.assertEqual(r["mode"], "search-only")
-        self.assertIn("국가장학금", r["answer"])
-        self.assertEqual(r["tokens"], 0)
-
-    def test_cache_avoids_second_llm_call(self):
-        with mock.patch.object(chatbot.llm, "chat", return_value=("답변", 100, "m")) as m:
-            chatbot.answer("대학생 등록금 지원", [])
-            r2 = chatbot.answer("대학생  등록금 지원", [])   # 공백만 다른 같은 질문
-        self.assertEqual(r2["mode"], "cache")
-        self.assertEqual(r2["tokens"], 0)
-        self.assertEqual(m.call_count, 1)
-
-    def test_eligibility_note_added_by_code(self):
-        with mock.patch.object(chatbot.llm, "chat", return_value=("답변", 100, "m")):
-            r = chatbot.answer("월 소득 300만원이면 근로장려금 받을 수 있어?", [])
-        self.assertIn("판단할 수 없어요", r["answer"])
-        self.assertEqual(r["answer"].count("※"), 1)   # 면책 문구가 두 번 붙지 않는다
-
-    def test_no_eligibility_note_for_plain_question(self):
-        with mock.patch.object(chatbot.llm, "chat", return_value=("답변", 100, "m")):
-            r = chatbot.answer("근로장려금이 뭐야", [])
-        self.assertNotIn("판단할 수 없어요", r["answer"])
-
-    def test_followup_uses_previous_question(self):
-        history = [{"role": "user", "content": "아기가 태어났어요"},
-                   {"role": "assistant", "content": "첫만남이용권..."}]
-        with mock.patch.object(chatbot.llm, "chat", return_value=("답변", 100, "m")):
-            r = chatbot.answer("그건 어디서 신청해?", history)
-        self.assertEqual(r["mode"], "ai")
-        self.assertIn("첫만남이용권", [s["name"] for s in r["sources"]])
-
-    def test_llm_pick_when_keywords_miss(self):
-        idx = next(i for i, b in enumerate(BENEFITS) if b["name"] == "기초연금")
-        replies = iter([(f"[{idx}]", 50, "m"), ("답변", 100, "m")])
-        with mock.patch.object(chatbot.llm, "chat", side_effect=lambda *a, **k: next(replies)):
-            r = chatbot.answer("매달 용돈처럼 나오는 돈 없을까요", [])   # 키워드에 없는 표현
-        self.assertEqual(r["mode"], "ai")
-        self.assertEqual([s["name"] for s in r["sources"]], ["기초연금"])
-        self.assertEqual(r["tokens"], 150)
-
-    def test_llm_pick_invalid_numbers_are_ignored(self):
-        with mock.patch.object(chatbot.llm, "chat", return_value=("[999, -1]", 50, "m")):
-            r = chatbot.answer("전혀 무관한 질문입니다 ㅋㅋ", [])
-        self.assertEqual(r["mode"], "not-found")
-
-    def test_not_found_is_cached_only_when_ai_judged(self):
-        with mock.patch.object(chatbot.llm, "chat", return_value=("[]", 50, "m")) as m:
-            chatbot.answer("완전 무관한 질문", [])
-            r2 = chatbot.answer("완전 무관한 질문", [])
-        self.assertEqual(r2["mode"], "cache")
-        self.assertEqual(m.call_count, 1)
-
-    def test_not_found_not_cached_when_llm_down(self):
-        cache._store.clear()
-        with mock.patch.object(chatbot.llm, "chat", side_effect=llm.LLMUnavailable("down")):
-            r1 = chatbot.answer("완전 무관한 질문", [])
-        self.assertEqual(r1["mode"], "not-found")
-        self.assertEqual(len(cache._store), 0)
-
-    def test_input_is_truncated(self):
-        seen = {}
-
-        def fake(messages, max_tokens=0, keys=None):
-            seen["user"] = messages[-1]["content"]
-            return "답변", 1, "m"
-
-        with mock.patch.object(chatbot.llm, "chat", side_effect=fake):
-            chatbot.answer("등록금 " + "가" * 1000, [])
-        self.assertLessEqual(len(seen["user"]), chatbot.MAX_INPUT_CHARS)
-
-    def test_history_is_trimmed(self):
-        seen = {}
-
-        def fake(messages, max_tokens=0, keys=None):
-            seen["n"] = len(messages)
-            return "답변", 1, "m"
-
-        history = [{"role": "user" if i % 2 == 0 else "assistant", "content": "x" * 500} for i in range(30)]
-        with mock.patch.object(chatbot.llm, "chat", side_effect=fake):
-            chatbot.answer("등록금 지원", history)
-        self.assertLessEqual(seen["n"], 1 + chatbot.MAX_HISTORY_MESSAGES + 1)  # system + 기록 + 질문
-
-    def test_empty_message(self):
-        self.assertEqual(chatbot.answer("   ", [])["mode"], "empty")
+    def turn(self, data, *replies, use_ai=True):
+        """replies: AI가 차례로 돌려줄 답. 모자라면 테스트가 실패한다."""
+        with mock.patch.object(chatbot.llm, "chat", side_effect=list(replies)) as self.ai:
+            return chatbot.turn(data, use_ai=use_ai)
 
 
-class AskMoreTests(unittest.TestCase):
-    """상황 정보가 없는 질문은 AI 없이 되묻는다."""
+class TurnTests(TurnBase):
+    MONTHLY = understood(topic="월세")
 
-    def setUp(self):
-        cache._store.clear()
+    def test_first_message_already_shows_benefits_and_one_question(self):
+        r = self.turn({"message": "월세가 부담돼요"}, self.MONTHLY, picked(1, 2, 3, text="월세 지원을 찾았어요. 나이가 어떻게 되세요?"))
+        self.assertEqual((r["mode"], len(r["hits"]), r["total"], r["tokens"]), ("ai", 3, 13, 90))
+        self.assertEqual(r["answer"], "월세 지원을 찾았어요.\n" + chatbot.QUESTION_TEXT["age"])
+        self.assertEqual(r["question"]["field"], "age")
+        self.assertTrue(r["question"]["options"])
+        self.assertEqual((r["state"]["topic"], r["state"]["asked"]), ("월세", 1))
 
-    def test_vague_questions_ask_back_without_ai(self):
-        for q in ["받을 수 있는 혜택 알려줘", "혜택 있어?", "안녕하세요", "뭐가 있나요?", "지원 좀 알려줘"]:
-            with mock.patch.object(chatbot.llm, "chat", side_effect=AssertionError("AI 호출 금지")):
-                r = chatbot.answer(q, [])
-            self.assertEqual(r["mode"], "ask", q)
-            self.assertEqual(r["tokens"], 0)
+    def test_one_message_counts_once_toward_the_daily_limit(self):
+        with mock.patch.dict("os.environ", {"AI_DAILY_LIMIT": "1"}):
+            r = self.turn({"message": "월세"}, self.MONTHLY, picked(1))
+        self.assertEqual((r["mode"], self.ai.call_count), ("ai", 2))
+        with mock.patch.dict("os.environ", {"AI_DAILY_LIMIT": "1"}):
+            self.assertFalse(limits.take_daily())
 
-    def test_age_or_region_alone_is_enough_info(self):
-        for q in ["서울 사는 25살인데 받을 수 있는 혜택 있어?", "부천 혜택 알려줘", "30대인데 지원 있나요"]:
-            with mock.patch.object(chatbot.llm, "chat", return_value=("[]", 5, "m")):
-                r = chatbot.answer(q, [])
-            self.assertNotEqual(r["mode"], "ask", q)
+    def test_only_picked_benefits_are_shown(self):
+        r = self.turn({"message": "월세가 부담돼요"}, self.MONTHLY, picked(2, 1))
+        self.assertEqual((len(r["hits"]), r["others"], r["total"], r["mode"]), (2, [], 13, "ai"))
 
-    def test_followup_with_history_does_not_ask_back(self):
-        hist = [{"role": "user", "content": "아기가 태어났어요"}, {"role": "assistant", "content": "답"}]
-        with mock.patch.object(chatbot.llm, "chat", return_value=("답변", 5, "m")):
-            r = chatbot.answer("혜택 더 알려줘", hist)
-        self.assertNotEqual(r["mode"], "ask")
+    def test_button_calls_ai_once_and_the_same_state_uses_the_cache(self):
+        data = {"state": state(topic="월세", age=[20, 29], asked=1)}
+        r = self.turn(data, picked(1, 2, 3, 4))
+        self.assertEqual((self.ai.call_count, r["mode"], r["tokens"]), (1, "ai", 40))
+        self.assertTrue(all("어르신" not in h["name"] for h in r["hits"]))
+        self.assertEqual(r["hits"][0]["matched"], ["나이"])
+        self.assertEqual((self.turn(data)["mode"], self.ai.call_count), ("cache", 0))
+
+    def test_nothing_picked_shows_related_benefits_apart(self):
+        r = self.turn({"state": state(topic="월세")}, picked())
+        self.assertEqual((r["hits"], len(r["others"]), r["total"]), ([], 4, 13))
+        self.assertIn("딱 맞는 혜택을 고르지 못했어요", r["answer"])
+
+    def test_more_shows_the_rest_without_ai(self):
+        r = self.turn({"state": state(topic="월세"), "offset": 0, "exclude": ["y1"]})
+        self.assertEqual((r["hits"], len(r["others"]), r["question"], self.ai.call_count), ([], 4, None, 0))
+        seen = []
+        for offset in (0, 4, 8, 12):
+            seen += [h["id"] for h in self.turn({"state": state(topic="월세"), "offset": offset, "exclude": ["y1"]})["others"]]
+        self.assertEqual((len(seen), len(set(seen)), "y1" in seen), (12, 12, False))
+
+    def test_only_local_candidates_without_a_region_skip_the_ai(self):
+        local = [i for i in ITEMS if i["id"] == "b1" or i["id"].startswith("f")]
+        with mock.patch.object(chatbot, "_gov", gov.GovIndex(local, "2026-12-22")):
+            r = self.turn({"state": state(topic="월세")})
+        self.assertEqual((r["hits"], [h["id"] for h in r["others"]], self.ai.call_count), ([], ["b1"], 0))
+
+    def test_plain_answer_tells_how_many_were_picked(self):
+        r = self.turn({"state": state(topic="월세")}, picked(1, 2, text="받을 수 있습니다."))
+        self.assertTrue(r["answer"].startswith("‘월세’ 관련 혜택 13개 중에서 2개를 골랐어요."))
+
+    def test_unknown_condition_is_marked_to_check(self):
+        r = self.turn({"state": state(topic="월세", region=["경기도", ""], age=[25, 40])}, picked(1, 2, 3, 4))
+        checks = {h["id"]: h["to_check"] for h in r["hits"]}
+        self.assertTrue(any("나이" in c for c in checks.values()))
+
+    def test_unanswered_question_is_not_repeated(self):
+        r = self.turn({"message": "집 근처였으면 좋겠어요", "state": state(topic="월세", asked=1), "asked": "age"},
+                      understood(), picked(1))
+        self.assertIn("age", r["state"]["skipped"])
+        self.assertTrue(r["question"] is None or r["question"]["field"] != "age")
+
+    def test_new_topic_allows_new_questions(self):
+        r = self.turn({"message": "월세 찾아줘", "state": state(topic="문화", asked=3)}, self.MONTHLY, picked(1))
+        self.assertIsNotNone(r["question"])
+
+    def test_detail_question_uses_only_shown_benefits(self):
+        r = self.turn({"message": "그건 어디서 신청해?", "state": state(topic="월세"), "shown": ["y1"]},
+                      understood(intent="detail"), ("주민센터에서 신청하세요.", 20, "m"))
+        sent = str(self.ai.call_args)
+        self.assertIn("월세 지원 청년 1", sent)
+        self.assertNotIn("월세 지원 청년 2", sent)
+        self.assertEqual((r["hits"], r["question"], r["state"]), ([], None, state(topic="월세")))
+
+    def test_no_result_says_which_condition_to_remove(self):
+        r = self.turn({"state": state(topic="월세", age=[50, 50])})
+        self.assertEqual((r["total"], r["hits"]), (0, []))
+        self.assertIn({"field": "age", "label": "나이", "count": 13}, r["relax"])
+        self.assertIn("찾지 못했어요", r["answer"])
+
+    def test_topic_without_result_shows_condition_matches_apart(self):
+        r = self.turn({"state": state(topic="우주여행", age=[28, 28])})
+        self.assertEqual(r["total"], 0)
+        self.assertTrue(r["hits"])
+        self.assertTrue(r["loose"])
+        self.assertIn("찾지 못했어요", r["answer"])
+
+    def test_target_change_is_announced(self):
+        r = self.turn({"message": "어머니 거요", "state": state(topic="월세", age=[30, 30])},
+                      understood(target={"value": "parent", "quote": "어머니"}), picked(1))
+        self.assertIsNone(r["state"]["age"])
+        self.assertTrue(any("부모님" in n for n in r["notices"]))
+
+    def test_rewritten_words_are_announced(self):
+        r = self.turn({"message": "방값이 비싸요"}, understood(topic="방값", terms=["월세"]), picked(1))
+        self.assertTrue(any("월세" in n for n in r["notices"]))
+        self.assertGreater(r["total"], 0)
+
+    def test_scheme_names_are_announced(self):
+        r = self.turn({"message": "방값이 비싸요"}, understood(topic="방값", terms=["월세"], names=["월세", "월세 지원"]), picked(1))
+        self.assertIn("‘월세’, ‘월세 지원’ 같은 말로도 찾아봤어요.", r["notices"])
+
+    def test_choosing_another_topic_clears_old_scheme_names(self):
+        for option in chatbot.questions.OPTIONS["topic"]:
+            self.assertEqual((option["set"]["names"], option["set"]["need"]), ([], ""))
+
+    def test_typed_city_is_matched_to_the_official_name(self):
+        for typed in ("부천", "부천시 원미구", "부천시"):
+            with self.subTest(typed=typed):
+                r = self.turn({"state": state(topic="월세", region=["경기도", typed])}, picked(1))
+                self.assertEqual((r["state"]["region"], r["notices"]), (["경기도", "부천시"], []))
+                cache._store.clear()
+        r = self.turn({"state": state(topic="월세", region=["경기도", "없는동네"])}, picked(1))
+        self.assertEqual((r["state"]["region"], r["notices"]), (["경기도", ""], ["‘없는동네’ 지역을 찾지 못해 경기도로 찾았어요."]))
+
+    def test_thanks_after_a_search_is_not_a_failed_search(self):
+        before = state(topic="월세", age=[28, 28])
+        r = self.turn({"message": "고마워요", "state": before}, understood(intent="other"))
+        self.assertEqual((r["state"], r["question"], self.ai.call_count), (before, None, 1))
+        self.assertIn("편하게 말씀해 주세요", r["answer"])
+        self.assertNotIn("찾지 못했어요", r["answer"])
+
+    def test_questions_about_family_say_whose_answer_is_needed(self):
+        r = self.turn({"state": state(topic="월세", target="parent")}, picked(1))
+        self.assertEqual((r["question"]["field"], r["question"]["text"]), ("age", "부모님 기준으로 알려 주세요. " + chatbot.QUESTION_TEXT["age"]))
+        self.assertTrue(r["answer"].endswith(r["question"]["text"]))
+
+    def test_detail_answer_may_describe_the_benefit(self):
+        def detail(text):
+            cache._store.clear()
+            return self.turn({"message": "뭘 줘요?", "state": state(topic="월세"), "shown": ["y1"]}, understood(intent="detail"), (text, 20, "m"))["answer"]
+        for fine in ("월세를 지원받을 수 있습니다.", "무주택 청년이 대상입니다."):
+            self.assertEqual(detail(fine), fine)
+        for bad in ("고객님은 받으실 수 있어요.", "자격이 됩니다.", "매달 20만원을 줘요."):
+            self.assertEqual(detail(bad), chatbot.SEE_CARD)
+
+    def test_detail_answer_never_judges_when_asked_about_oneself(self):
+        def detail(message, text):
+            cache._store.clear()
+            return self.turn({"message": message, "state": state(topic="월세"), "shown": ["y1"]}, understood(intent="detail"), (text, 20, "m"))["answer"]
+        for message in ("저도 받을 수 있어요?", "저 해당되나요", "제가 대상이에요?", "신청하면 될까요?"):
+            for bad in ("받을 수 있습니다.", "신청 대상입니다."):
+                with self.subTest(message=message, bad=bad):
+                    self.assertEqual(detail(message, bad), chatbot.SEE_CARD)
+        for bad in ("네, 받을 수 있습니다", "네, 28살이시면 이 혜택을 받을 수 있어요", "예. 신청 대상입니다"):
+            with self.subTest(bad=bad):
+                self.assertEqual(detail("이거 어때요, 28살인데", bad), chatbot.SEE_CARD)
+        self.assertEqual(detail("저도 받을 수 있어요?", "월세를 지원하는 제도예요."), "월세를 지원하는 제도예요.")
+
+    def test_greeting_asks_what_to_find(self):
+        r = self.turn({"message": "안녕하세요"}, understood(intent="other"))
+        self.assertEqual((r["hits"], r["question"]["field"], self.ai.call_count), ([], "topic", 1))
+
+    def test_empty_request(self):
+        r = self.turn({"message": "   "})
+        self.assertEqual((r["hits"], r["question"]["field"]), ([], "topic"))
 
 
-class LLMKeyTests(unittest.TestCase):
-    """AI 키: Groq 또는 Gemini 중 하나만 있어도 동작하고, 없으면 검색 결과만 보여 준다."""
+class ReplyGuardTests(TurnBase):
+    def reply(self, text):
+        return self.turn({"message": "월세"}, TurnTests.MONTHLY, picked(1, text=text))
 
-    def setUp(self):
-        cache._store.clear()
-        self.env = mock.patch.dict("os.environ", {"GROQ_API_KEY": "", "GEMINI_API_KEY": ""})
-        self.env.start()
+    def test_promise_of_eligibility_is_replaced(self):
+        for bad in ("이 혜택을 받을 수 있습니다.", "월세 지원을 받으실 수 있어요!", "지원 대상이에요.", "자격이 됩니다."):
+            with self.subTest(bad=bad):
+                cache._store.clear()
+                r = self.reply(bad)
+                self.assertNotIn(bad, r["answer"])
+                self.assertEqual(r["total"], 13)
 
-    def tearDown(self):
-        self.env.stop()
+    def test_invented_number_is_replaced(self):
+        self.assertNotIn("20만원", self.reply("매달 20만원을 주는 혜택이에요.")["answer"])
+
+    def test_normal_reply_is_kept_and_question_is_always_there(self):
+        r = self.reply("월세 지원 13개를 찾았어요.")
+        self.assertTrue(r["answer"].startswith("월세 지원 13개를 찾았어요."))
+        self.assertIn("?", r["answer"])
+
+
+class AiRequiredTests(TurnBase):
+    """AI 서비스이므로 AI를 못 쓰면 흉내 내지 않고 안내만 한다."""
+
+    def test_visitor_without_the_code_only_gets_guidance(self):
+        before = state(topic="월세")
+        for data in ({"message": "월세"}, {"state": before}, {}):
+            with self.subTest(data=data):
+                r = self.turn(data, use_ai=False)
+                self.assertEqual((r["mode"], r["hits"], r["question"], self.ai.call_count), ("unavailable", [], None, 0))
+                self.assertIn("체험 링크", r["answer"])
+
+    def test_ai_failure_only_gives_guidance_and_keeps_the_state(self):
+        before = state(topic="문화", age=[28, 28])
+        r = self.turn({"message": "월세", "state": before}, llm.LLMUnavailable("한도"))
+        self.assertEqual((r["mode"], r["hits"], r["state"]), ("unavailable", [], before))
+        self.assertIn("다시", r["answer"])
+
+    def test_failure_while_picking_only_gives_guidance(self):
+        before = state(topic="문화", age=[28, 28])
+        for data, replies in (({"message": "월세", "state": before}, [TurnTests.MONTHLY]), ({"state": before}, [])):
+            for failure in (llm.LLMUnavailable("한도"), ("엉뚱한 말", 5, "m")):
+                with self.subTest(data=data, failure=failure):
+                    r = self.turn(data, *replies, failure)
+                    self.assertEqual((r["mode"], r["hits"], r["others"], r["question"], r["state"]), ("unavailable", [], [], None, before))
+                    self.assertIn("다시 시도", r["answer"])
+
+    def test_unclear_reply_asks_to_say_it_again(self):
+        r = self.turn({"message": "월세"}, ("엉뚱한 말", 5, "m"))
+        self.assertEqual((r["mode"], r["hits"]), ("unavailable", []))
+        self.assertIn("다시 한번", r["answer"])
+
+
+class CacheTests(TurnBase):
+    def test_same_message_and_state_uses_the_cache(self):
+        self.turn({"message": "월세"}, TurnTests.MONTHLY, picked(1))
+        again = self.turn({"message": " 월세 "})
+        self.assertEqual((again["mode"], again["tokens"], again["total"], self.ai.call_count), ("cache", 0, 13, 0))
+
+    def test_different_state_does_not_share_the_cache(self):
+        self.turn({"message": "월세"}, TurnTests.MONTHLY, picked(1))
+        self.turn({"message": "월세", "state": state(age=[28, 28])}, TurnTests.MONTHLY, picked(1))
+        self.assertEqual(self.ai.call_count, 2)
+
+
+class NoDataTests(unittest.TestCase):
+    def test_missing_data_is_said_plainly(self):
+        with mock.patch.object(chatbot, "_gov", None):
+            r = chatbot.turn({"message": "월세"})
+        self.assertEqual((r["mode"], r["hits"]), ("unavailable", []))
+        self.assertIn("혜택 자료", r["answer"])
+
+
+class BadInputTests(TurnBase):
+    def test_strange_values_do_not_break(self):
+        for data in ({"message": 5}, {"state": "x"}, {"message": "월세", "shown": "y1"}, {"shown": [1, {}], "message": "그건 뭐야"},
+                     {"offset": -3}, {"offset": "4"}, {"offset": 10**9, "state": state(topic="월세")}, {"asked": []}, {},
+                     {"exclude": "y1", "state": state(topic="월세")}, {"exclude": [1, {}], "state": state(topic="월세")},
+                     {"state": {"topic": "월세", "terms": []}}):
+            with self.subTest(data=data):
+                self.assertIn("answer", self.turn(data, *[understood()] * 2))
+
+    def test_long_message_is_cut(self):
+        self.turn({"message": "월" * 5000}, understood(topic="월세"), picked(1))
+        self.assertLessEqual(len(self.ai.call_args_list[0].args[0][-1]["content"]), chatbot.MAX_INPUT_CHARS)
+
+
+class LLMTests(unittest.TestCase):
+    """AI 키는 Groq와 Gemini 중 하나만 있어도 된다. Gemini가 실패하면 Groq로 넘어간다."""
+
+    def ask(self, groq="", gemini="", **calls):
+        with mock.patch.dict("os.environ", {"GROQ_API_KEY": groq, "GEMINI_API_KEY": gemini}), \
+             mock.patch.object(llm, "_call_groq", **calls.get("groq_call", {"return_value": ("그", 3)})), \
+             mock.patch.object(llm, "_call_gemini", **calls.get("gemini_call", {"side_effect": RuntimeError("503")})):
+            return llm.chat([{"role": "user", "content": "hi"}])
 
     def test_no_keys_raises_unavailable(self):
         with self.assertRaises(llm.LLMUnavailable):
-            llm.chat([{"role": "user", "content": "hi"}])
+            self.ask()
 
-    def test_no_keys_chatbot_still_answers_with_search_only(self):
-        r = chatbot.answer("대학생 등록금 지원", [])
-        self.assertEqual(r["mode"], "search-only")
-        self.assertTrue(r["sources"])
+    def test_gemini_is_used_first(self):
+        self.assertTrue(self.ask("a", "b", gemini_call={"return_value": ("젬", 5)})[2].startswith("gemini:"))
 
-    def test_only_gemini_key_uses_gemini(self):
-        with mock.patch.object(llm, "_call_gemini", return_value=("젬", 10)) as g, \
-             mock.patch.object(llm, "_call_groq") as q:
-            text, tokens, model = llm.chat([{"role": "user", "content": "hi"}], keys={"gemini": "k"})
-        self.assertEqual((text, tokens), ("젬", 10))
-        self.assertTrue(model.startswith("gemini:"))
-        q.assert_not_called()
+    def test_groq_only_or_gemini_failure_uses_groq(self):
+        for gemini in ("", "b"):
+            with self.subTest(gemini=gemini):
+                self.assertTrue(self.ask("a", gemini)[2].startswith("groq:"))
 
-    def test_groq_failure_falls_back_to_gemini(self):
-        with mock.patch.object(llm, "_call_groq", side_effect=RuntimeError("429")), \
-             mock.patch.object(llm, "_call_gemini", return_value=("젬", 5)):
-            _, _, model = llm.chat([{"role": "user", "content": "hi"}], keys={"groq": "a", "gemini": "b"})
-        self.assertTrue(model.startswith("gemini:"))
+    def test_only_light_models_are_used(self):
+        used = []
+        fail = lambda key, model, *_: used.append(model) or (_ for _ in ()).throw(RuntimeError("429"))
+        with mock.patch.dict("os.environ", {"GROQ_API_KEY": "a", "GEMINI_API_KEY": "b"}), \
+             mock.patch.object(llm, "_call_groq", side_effect=fail), mock.patch.object(llm, "_call_gemini", side_effect=fail), \
+             self.assertRaises(llm.LLMUnavailable):
+            llm.chat([{"role": "user", "content": "hi"}], schema={"type": "object"})
+        self.assertEqual(used, ["gemini-3.5-flash-lite", "openai/gpt-oss-20b"])
 
-    def test_user_key_beats_env_key(self):
-        with mock.patch.dict("os.environ", {"GROQ_API_KEY": "env-key"}):
-            self.assertEqual(llm.resolve_keys({"groq": "user-key"})["groq"], "user-key")
-            self.assertEqual(llm.resolve_keys({})["groq"], "env-key")
+    def test_gemini_is_held_to_the_schema(self):
+        reply = mock.MagicMock()
+        reply.__enter__.return_value.read.return_value = json.dumps(
+            {"candidates": [{"content": {"parts": [{"text": "{}"}]}}], "usageMetadata": {"totalTokenCount": 7}}).encode()
+        schema = {"type": "object", "properties": {"topic": {"type": "string"}}}
+        with mock.patch.object(llm.urllib.request, "urlopen", return_value=reply) as urlopen:
+            result = llm._call_gemini("k", "gemini-3.5-flash-lite", [{"role": "user", "content": "hi"}], 100, schema)
+        config = json.loads(urlopen.call_args.args[0].data)["generationConfig"]
+        self.assertEqual(result, ("{}", 7))
+        self.assertEqual(config, {"maxOutputTokens": 100, "responseFormat": {"text": {"mimeType": "APPLICATION_JSON", "schema": schema}}})
 
-    def test_wrong_user_key_falls_back_to_server_key(self):
-        calls = []
+    def test_a_slow_provider_does_not_keep_the_visitor_waiting(self):
+        import groq
+        with mock.patch.object(groq, "Groq") as client, self.assertRaises(Exception):
+            client.return_value.chat.completions.create.side_effect = RuntimeError("429")
+            llm._call_groq("k", "m", [], 10, None)
+        self.assertEqual(client.call_args.kwargs, {"api_key": "k", "max_retries": 0, "timeout": llm.TIMEOUT})
+        with mock.patch.object(llm.urllib.request, "urlopen", side_effect=TimeoutError) as urlopen, self.assertRaises(TimeoutError):
+            llm._call_gemini("k", "m", [], 10, None)
+        self.assertEqual((urlopen.call_args.kwargs["timeout"], llm.TIMEOUT), (20, 20))
 
-        def fake(key, model, messages, max_tokens):
-            calls.append(key)
-            if key == "bad":
-                raise RuntimeError("401")
-            return "ok", 3
-
-        with mock.patch.dict("os.environ", {"GROQ_API_KEY": "good"}), mock.patch.object(llm, "_call_groq", side_effect=fake):
-            text, _, _ = llm.chat([{"role": "user", "content": "hi"}], keys={"groq": "bad"})
-        self.assertEqual(text, "ok")
-        self.assertEqual(calls[0], "bad")
-        self.assertIn("good", calls)
-
-    def test_weird_history_items_are_ignored(self):
-        with mock.patch.object(chatbot.llm, "chat", return_value=("답변", 10, "m")):
-            r = chatbot.answer("난임 시술비", [5, None, "x", {"role": "user", "content": {"a": 1}}, {"role": "user"}])
-        self.assertIn(r["mode"], ("ai", "cache"))
+    def test_error_message_tells_the_status_code(self):
+        error = llm.urllib.error.HTTPError("https://x", 429, "too many", {}, None)
+        with self.assertRaises(llm.LLMUnavailable) as ctx:
+            self.ask("", "b", gemini_call={"side_effect": error})
+        self.assertIn("429", str(ctx.exception))
 
     def test_error_message_never_contains_key(self):
-        with mock.patch.object(llm, "_call_groq", side_effect=RuntimeError("bad SECRETKEY")):
-            with self.assertRaises(llm.LLMUnavailable) as ctx:
-                llm.chat([{"role": "user", "content": "hi"}], keys={"groq": "SECRETKEY"})
+        with self.assertRaises(llm.LLMUnavailable) as ctx:
+            self.ask("SECRETKEY", groq_call={"side_effect": RuntimeError("bad SECRETKEY")})
         self.assertNotIn("SECRETKEY", str(ctx.exception))
-
-    def test_available_never_returns_key_values(self):
-        self.assertEqual(llm.available({"groq": "abc"}), {"groq": True, "gemini": False})
 
 
 if __name__ == "__main__":
