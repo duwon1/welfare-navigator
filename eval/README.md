@@ -7,7 +7,10 @@
 | `extraction.json` | 말 60개와, 그 말을 듣고 난 뒤의 조건 | 작성한 AI와, 그 답을 모르는 AI 2개가 따로 적어 비교 |
 | `scenarios.json` | 대화 상황 20개와 알맞은 혜택(`answers`). 결과를 보고 원인을 찾는 데 썼으므로 이제는 연습용 | AI 여러 개가 모두 일치할 때까지 교차 판정 (아래) |
 | `scenarios2.json` | 새 대화 상황 20개. AI가 고르기를 넣은 뒤 세 버전을 비교하는 최종 문제 | 지금까지의 결과와 기존 문제를 모르는 AI가 상황을 썼다. 기존과 거의 같은 3개만 다시 쓰게 했고, 평가를 돌리기 전에 확정했다. 정답은 평가 뒤에 AI 여러 개가 모두 일치할 때까지 교차 판정했다 (아래). 원인을 찾는 데 썼으므로 이제는 연습용 |
-| `scenarios3.json` | 새 대화 상황 20개. "딱 맞는 것만 고르기"를 넣기 전과 뒤를 비교하는 최종 문제 | 챗봇과 지난 결과를 모르는 AI가 썼다. 지난 상황의 주제만 알려 주고 겹치지 않게 했고, 평가를 돌리기 전에 확정했다. 챗봇이 묻지 않는 조건은 첫마디에 나온 경우에만 쓴다 |
+| `scenarios3.json` | 새 대화 상황 20개. "딱 맞는 것만 고르기"를 넣기 전과 뒤를 비교하는 최종 문제 | 챗봇과 지난 결과를 모르는 AI가 썼다. 지난 상황의 주제만 알려 주고 겹치지 않게 했고, 평가를 돌리기 전에 확정했다. 챗봇이 묻지 않는 조건은 첫마디에 나온 경우에만 쓴다. 정답은 평가 뒤에 같은 방법으로 판정했고, 71개 모두 네 AI의 답이 처음부터 같았다 |
+| `results/direct.json` | `scenarios3.json`과 `extraction.json`을 푼 결과 원본. `python eval/score.py eval/results/direct.json`으로 채점한다 | |
+| `results/direct-practice.json` | 고친 뒤 `scenarios2.json`으로 연습한 결과 | |
+| `results/direct-votes.json` | 위 두 결과에 나온 혜택의 판정 기록 | |
 | `results/picking.json` | `scenarios2.json`과 `extraction.json`을 푼 결과 원본. `python eval/score.py eval/results/picking.json eval/scenarios2.json`으로 채점한다 | |
 | `results/picking-votes.json` | `scenarios2.json` 혜택 153개의 판정 기록. 차례(1~3차)마다 네 AI의 답 | |
 | `results/extraction-history.json` | `extraction.json`의 첫 결과와 두 번째 결과. 세 번째는 `picking.json`에 있다 | |

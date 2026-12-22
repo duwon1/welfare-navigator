@@ -1,0 +1,35 @@
+{
+ "scenarios3": {
+  "U01": {"627000000727": [true, true, true, true]},
+  "U02": {"135200000082": [false, false, false, false], "SSE000000050": [true, true, true, true], "WII000000320": [true, true, true, true], "WLF00006237": [true, true, true, true], "647000000143": [true, true, true, true]},
+  "U03": {"WLF00004307": [true, true, true, true], "WLF00003242": [false, false, false, false]},
+  "U04": {"149200000012": [true, true, true, true], "WLF00001362": [false, false, false, false], "WLF00001678": [false, false, false, false], "648000001087": [false, false, false, false], "B55307700040": [false, false, false, false], "135200005059": [true, true, true, true], "WLF00000095": [true, true, true, true]},
+  "U05": {"PTR000051328": [true, true, true, true], "PTR000051327": [true, true, true, true], "B49000100203": [false, false, false, false]},
+  "U06": {"WLF00001005": [false, false, false, false], "WLF00005775": [false, false, false, false], "WLF00005799": [false, false, false, false]},
+  "U07": {"132000000001": [false, false, false, false], "646000000163": [false, false, false, false], "138300000060": [false, false, false, false], "646000000193": [false, false, false, false], "WLF00005406": [false, false, false, false], "138300000020": [false, false, false, false], "B27000100025": [false, false, false, false], "O00037600002": [false, false, false, false]},
+  "U08": {"132000000006": [false, false, false, false], "626000000157": [false, false, false, false], "O00063100003": [false, false, false, false], "SD0000015528": [false, false, false, false], "132000000002": [false, false, false, false]},
+  "U09": {"WLF00001083": [true, true, true, true]},
+  "U10": {"WLF00006301": [true, true, true, true], "135200005027": [true, true, true, true], "135200005026": [true, true, true, true], "999000000044": [false, false, false, false]},
+  "U11": {"161300000104": [true, true, true, true], "WLF00005440": [true, true, true, true]},
+  "U12": {"149200005027": [true, true, true, true], "630000000665": [true, true, true, true]},
+  "U13": {"161300000001": [true, true, true, true], "B55140800003": [true, true, true, true], "PTR000051706": [true, true, true, true]},
+  "U14": {"135200000130": [true, true, true, true], "135200005037": [false, false, false, false], "629000000118": [true, true, true, true], "629000000161": [false, false, false, false]},
+  "U15": {"154300005029": [false, false, false, false]},
+  "U16": {"WLF00000076": [true, true, true, true], "GES000000150": [false, false, false, false], "137100000006": [true, true, true, true]},
+  "U17": {"641000000180": [true, true, true, true], "999000000050": [true, true, true, true], "WLF00005366": [false, false, false, false], "135200000091": [false, false, false, false]},
+  "U18": {"135200005001": [true, true, true, true], "440000000196": [false, false, false, false], "PTR000051664": [false, false, false, false], "135200005003": [true, true, true, true], "B55307700032": [false, false, false, false]},
+  "U19": {"135200005039": [false, false, false, false], "WLF00005445": [true, true, true, true], "149200005033": [false, false, false, false], "WLF00001175": [true, true, true, true]},
+  "U20": {"183000000001": [true, true, true, true], "430000000146": [true, true, true, true], "WLF00001066": [true, true, true, true], "642000000711": [true, true, true, true]}
+ },
+ "practice": {
+  "T01": {"B27000100027": [true, true, true, true]},
+  "T03": {"SSE000000020": [true, true, true, true]},
+  "T07": {"419000000120": [true, true, true, true], "642000000685": [true, true, true, false]},
+  "T08": {"B01000300013": [false, false, false, false]},
+  "T13": {"493000000155": [false, false, false, false]},
+  "T14": {"135200005003": [true, true, true, true]},
+  "T15": {"154300000318": [false, false, false, false]},
+  "T16": {"WLF00006314": [true, true, true, true]},
+  "T18": {"135200005001": [true, true, true, true]}
+ }
+}
