@@ -1,15 +1,11 @@
-"""웹 서버. 실행: python app.py → http://127.0.0.1:5000
+"""웹 서버. PC에서 실행: python app.py → http://127.0.0.1:5000   (공개 주소는 Vercel이 app 을 불러 쓴다)
 
-API 키(Groq/Gemini/공공데이터포털)는 모두 .env 에서만 읽는다. 사이트에는 키를 넣는 곳이 없다.
-필수: 공공데이터포털 키(DATA_GO_KR_KEY) + AI 키(GROQ_API_KEY 또는 GEMINI_API_KEY 중 하나 이상). 없으면 오류를 보여 주고 시작하지 않는다.
-공공데이터는 서버를 켤 때 한 번에 받아 오고(없거나 하루가 지났을 때만), 다 받은 뒤에 접속을 받는다.
+키는 환경 변수(PC에서는 .env)에서만 읽는다. 사이트에는 키를 넣는 곳이 없다.
 """
 import os
-import sys
 import threading
 import time
 from collections import defaultdict, deque
-from datetime import datetime
 from urllib.parse import unquote
 
 from dotenv import load_dotenv
@@ -18,8 +14,8 @@ from flask import Flask, jsonify, render_template, request
 load_dotenv()
 
 import chatbot  # noqa: E402  (.env를 먼저 읽은 뒤 불러온다)
-import collect  # noqa: E402
 import conditions  # noqa: E402
+import fetch_data  # noqa: E402
 import gov  # noqa: E402
 import limits  # noqa: E402
 
@@ -30,8 +26,6 @@ app.config["MAX_CONTENT_LENGTH"] = 64 * 1024   # 이보다 큰 요청은 읽지 
 PAGE_CONFIG = {"targets": conditions.TARGETS, "statuses": {k: v[1] for k, v in conditions.STATUS.items()}, "sido": sorted(conditions.SIDO)}
 total_tokens = 0
 _token_lock = threading.Lock()
-STALE_SECONDS = 24 * 3600   # 받은 지 하루가 지나면 새로 받는다 (서버를 켤 때, 그리고 켜 둔 동안에도)
-CHECK_INTERVAL = 3600       # 켜 둔 동안 1시간마다 날짜를 확인한다
 
 # 한 사용자가 토큰을 다 쓰지 못하게 1분당 요청 수를 제한한다
 RATE_LIMIT = 20
@@ -95,83 +89,20 @@ def chat():
     return jsonify(result)
 
 
-def _data_is_stale() -> bool:
-    """공공데이터가 없거나 하루 넘게 지났으면 True."""
-    gi = chatbot._gov
-    if not gi or not gi.collected_at:
-        return True
-    try:
-        return (time.time() - datetime.fromisoformat(gi.collected_at).timestamp()) > STALE_SECONDS
-    except ValueError:
-        return True
-
-
-def check_env() -> list[str]:
-    """필수 키가 빠졌으면 오류 문장 목록을 돌려준다. (키 값은 출력하지 않는다)"""
-    errors = []
-    if not os.getenv("DATA_GO_KR_KEY", "").strip():
-        errors.append("공공데이터포털 인증키가 없습니다. .env 에 DATA_GO_KR_KEY=발급받은_키 를 넣어 주세요. (https://www.data.go.kr)")
+def start() -> None:
+    """PC에서 켠다. 깃허브가 매일 받아 두는 혜택 자료를 가져온 뒤 서버를 시작한다."""
+    limits.run_locally()
     if not (os.getenv("GROQ_API_KEY", "").strip() or os.getenv("GEMINI_API_KEY", "").strip()):
-        errors.append("AI 키가 없습니다. .env 에 GROQ_API_KEY 또는 GEMINI_API_KEY 중 하나 이상을 넣어 주세요.")
-    return errors
-
-
-def download_public_data(show_bar: bool = True) -> None:
-    """공공데이터가 없거나 하루가 지났으면 한 번에 받아 오고, 터미널에 진행률을 표시한다. 실패해도 서버는 계속 돈다."""
-    key = os.getenv("DATA_GO_KR_KEY", "").strip()
-    if not _data_is_stale():
-        print(f"[공공데이터] 최신 데이터 {chatbot._gov.n:,}건 사용 (수집일 {chatbot._gov.collected_at[:10]})")
+        print("[오류] AI 키가 없습니다. .env.example 을 .env 로 복사해 GROQ_API_KEY 또는 GEMINI_API_KEY 를 넣어 주세요.")
         return
-
-    started = time.time()
-
-    def progress(pct: float, msg: str) -> None:
-        if not show_bar:                       # 켜 둔 동안 하는 갱신은 진행 막대를 찍지 않는다
-            return
-        done = int(pct / 5)
-        elapsed = time.time() - started
-        eta = f"약 {round(elapsed * (100 - pct) / pct)}초 남음" if pct >= 5 else "남은 시간 계산 중"
-        sys.stdout.write(f"\r[공공데이터] [{'#' * done}{'-' * (20 - done)}] {pct:3.0f}%  {eta}  {msg}".ljust(100))
-        sys.stdout.flush()
-
-    print("[공공데이터] 정부24·복지로 혜택을 받아 오는 중입니다 (약 1분)…")
-    try:
-        ok = collect.run(key, lambda m: None, progress)
-    except collect.AuthError as e:             # 고정 문구라 키가 섞이지 않는다
-        print(f"\n[공공데이터] {e} .env 의 DATA_GO_KR_KEY 와 포털의 활용신청 상태를 확인하세요. 이전 데이터/샘플로 시작합니다.")
-        return
-    except Exception as e:                    # 키가 메시지에 섞이지 않도록 오류 종류만 알린다
-        print(f"\n[공공데이터] 받지 못했어요 ({type(e).__name__}). 키와 활용신청 상태를 확인하세요. 이전 데이터/샘플로 시작합니다.")
-        return
-    if show_bar:
-        print()
-    if ok:
+    if fetch_data.main() == 0:
         chatbot._gov = gov.load_index()
-        print(f"[공공데이터] 완료: {chatbot._gov.n:,}건 ({time.time() - started:.0f}초)")
-    else:
-        print("[공공데이터] 받지 못했어요. 이전 데이터/샘플로 시작합니다.")
-
-
-def _daily_refresh_loop(stop: threading.Event | None = None) -> None:
-    """서버를 켜 둔 동안에도 하루에 한 번 새로 받는다. 받는 중에도 질문은 계속 받을 수 있고, 끝나면 바로 교체된다.
-    stop 이벤트를 켜면 멈춘다 (테스트용)."""
-    stop = stop or threading.Event()
-    while not stop.wait(CHECK_INTERVAL):
-        try:
-            download_public_data(show_bar=False)
-        except Exception as e:
-            print(f"[공공데이터] 자동 갱신 실패 ({type(e).__name__})")
+    if not chatbot._gov:
+        print("[오류] 혜택 자료를 받지 못했습니다. 인터넷 연결을 확인하고 다시 실행해 주세요.")
+        return
+    print(f"혜택 {chatbot._gov.n:,}건 (기준일 {chatbot._gov.collected_at[:10]})")
+    app.run(host="127.0.0.1", port=5000)
 
 
 if __name__ == "__main__":
-    limits.run_locally()
-    problems = check_env()
-    if problems:
-        print("\n[오류] 서버를 시작할 수 없습니다.")
-        for p in problems:
-            print(f"  - {p}")
-        print("  (.env.example 을 복사해 .env 를 만들고 키를 채운 뒤 다시 실행하세요.)\n")
-        sys.exit(1)
-    download_public_data()                                           # 켤 때마다 날짜를 보고 필요하면 받는다
-    threading.Thread(target=_daily_refresh_loop, daemon=True).start()  # 켜 둔 동안에는 하루에 한 번 자동 갱신
-    app.run(host="127.0.0.1", port=5000, debug=False)
+    start()

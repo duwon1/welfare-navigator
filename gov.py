@@ -75,13 +75,8 @@ class GovIndex:
         bases = {re.sub(r"(시|군|구)$", "", n.split()[-1]) for n in self._sigungu_names}
         places = sorted({p for p in bases | set(SIDO_ALIASES) if len(p) >= 2}, key=len, reverse=True)
         place_re = re.compile("|".join(map(re.escape, places)))
-        self._place_re = place_re
-        self._places: list[set[str]] = [
-            set(place_re.findall(it["org"])) if it["org_type"] not in LOCAL_TYPES | SIDO_TYPES else set()
-            for it in items
-        ]
-        for it, found in zip(items, self._places):
-            it["places"] = sorted(found)          # 이름에 지역이 든 기관 (예: 경기도의료원 → 경기)
+        for it in items:                          # 이름에 지역이 든 기관 (예: 경기도의료원 → 경기)
+            it["places"] = [] if it["org_type"] in LOCAL_TYPES | SIDO_TYPES else sorted(set(place_re.findall(it["org"])))
 
         self.n = len(items)
         self.avgdl = sum(self.doc_len) / max(self.n, 1)
@@ -101,43 +96,12 @@ class GovIndex:
         sigungu = {n for n in sigungu if not any(n != m and n.replace(" ", "") in m.replace(" ", "") for m in sigungu)}
         return sido, sigungu
 
-    def _region_factor(self, idx: int, q_sido: set[str], q_sigungu: set[str], q_places: set[str]) -> float:
-        sido, sigungu = self._region[idx]
-        org_type = self.items[idx]["org_type"]
-        mentioned = bool(q_sido or q_sigungu)
-        if org_type in LOCAL_TYPES:
-            if not mentioned:
-                return 0.5                      # 지역 언급이 없으면 전국 단위를 우선
-            if q_sigungu:
-                ok = sigungu in q_sigungu and (not q_sido or sido in q_sido)
-            else:
-                ok = sido in q_sido
-            return 1.6 if ok else 0.2
-        if org_type in SIDO_TYPES:
-            if not mentioned:
-                return 0.6
-            if q_sido:
-                return 1.4 if sido in q_sido else 0.3
-            return 1.4 if any(self._region_sido_of(s) == sido for s in q_sigungu) else 0.3
-        places = self._places[idx]
-        if places:
-            if not mentioned:
-                return 0.4
-            return 1.3 if places & q_places else 0.2
-        return 1.0
-
-    def _region_sido_of(self, sigungu: str) -> str:
-        for (sido, sg) in self._region:
-            if sg == sigungu:
-                return sido
-        return ""
-
     # ---------- 검색 ----------
     def scores(self, query: str) -> dict[int, tuple[float, float]]:
         """혜택 번호 → (내용 점수, 질문 글자 중 일치한 비율). 지역은 점수에 넣지 않는다."""
         q_sido, q_sigungu = self.regions_in(query)
         cleaned = _FILLER.sub(" ", query)
-        # 지역명은 '지역 가중치'로 따로 반영하므로 내용 검색어에서는 뺀다 (안 빼면 전국 혜택의 일치율이 깎인다)
+        # 지역은 조건으로 따로 비교하므로 내용 검색어에서는 뺀다 (안 빼면 전국 혜택의 일치율이 깎인다)
         for name in list(q_sigungu) + list(SIDO_ALIASES) + list(q_sido):
             cleaned = cleaned.replace(name.replace(" ", ""), " ")
             if name in q_sigungu and len(name) >= 3:
@@ -158,28 +122,6 @@ class GovIndex:
                 matched[idx] += idf
         return {idx: (s, matched[idx] / total_idf) for idx, s in score.items()}
 
-    def search(self, query: str, top_k: int = 3) -> list[dict]:
-        """상위 항목을 반환한다. 각 항목에 _score(점수), _cov(질문 글자 중 일치한 비율)를 붙인다."""
-        q_sido, q_sigungu = self.regions_in(query)
-        q_places = set(self._place_re.findall(re.sub(r"\s+", "", query)))
-        found = self.scores(query)
-
-        ranked = []
-        for idx, (s, _) in found.items():
-            s *= self._region_factor(idx, q_sido, q_sigungu, q_places)
-            # 사람들이 많이 조회한 혜택에 아주 약한 가산점 (동점 정리용)
-            s *= 1 + min(self.items[idx]["views"], 200000) / 4_000_000
-            ranked.append((s, idx))
-        ranked.sort(reverse=True)
-
-        out = []
-        for s, idx in ranked[:top_k]:
-            item = dict(self.items[idx])
-            item["_score"] = round(s, 2)
-            item["_cov"] = round(found[idx][1], 2)
-            out.append(item)
-        return out
-
 
 BOKJIRO_PATH = Path(__file__).parent / "data" / "bokjiro_services.json"
 
@@ -197,7 +139,7 @@ def _loose_key(it: dict) -> str:
 
 def load_index() -> "GovIndex | None":
     """정부24(공공서비스 API) + 복지로 목록 API 수집본을 합쳐 색인한다. 같은 혜택(이름+기관)은 한 번만 넣는다.
-    수집 파일이 없으면 None (그 경우 챗봇은 기본 샘플 데이터만 쓴다)."""
+    수집 파일이 없으면 None."""
     if not DATA_PATH.exists() and not BOKJIRO_PATH.exists():
         return None
     items, seen, date = [], set(), ""

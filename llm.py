@@ -1,9 +1,8 @@
 """LLM 호출 (Groq, Google Gemini).
 
-- 키는 서버의 .env 에서 읽는다. (사이트에는 키 입력창이 없다. keys 인자는 요청마다 키를 넘길 수 있게
-  남겨 둔 것이며, 넘겨진 키가 있으면 .env 키보다 먼저 시도한다.)
+- 키는 환경 변수(PC에서는 .env)에서 읽는다.
 - Groq → Gemini 순서로 시도하고, 모델이 실패(한도 초과 등)하면 대체 모델로 넘어간다.
-- 쓸 수 있는 키가 하나도 없거나 모두 실패하면 LLMUnavailable → 챗봇은 'AI 없이 검색 결과만' 보여 준다.
+- 쓸 수 있는 키가 하나도 없거나 모두 실패하면 LLMUnavailable → 챗봇은 나중에 다시 시도해 달라고 안내한다.
 """
 import json
 import os
@@ -16,23 +15,6 @@ GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:ge
 
 class LLMUnavailable(Exception):
     """모든 호출이 실패했거나 사용할 키가 없을 때 발생."""
-
-
-def _clean(key) -> str:
-    return key.strip() if isinstance(key, str) and len(key.strip()) <= 200 else ""
-
-
-def _candidates(keys: dict | None, name: str, env: str) -> list[str]:
-    """사용자가 넣은 키를 먼저, 서버 .env 키를 그다음에 시도한다 (사용자 키가 틀려도 서버 키로 계속 동작)."""
-    user = _clean((keys or {}).get(name))
-    server = _clean(os.getenv(env))
-    return [k for k in dict.fromkeys([user, server]) if k]
-
-
-def resolve_keys(keys: dict | None) -> dict:
-    """우선 시도할 키를 돌려준다. 없으면 빈 문자열."""
-    return {"groq": next(iter(_candidates(keys, "groq", "GROQ_API_KEY")), ""),
-            "gemini": next(iter(_candidates(keys, "gemini", "GEMINI_API_KEY")), "")}
 
 
 def _groq_models() -> list[str]:
@@ -81,14 +63,11 @@ def _call_gemini(api_key: str, model: str, messages: list[dict], max_tokens: int
     return text, int(data.get("usageMetadata", {}).get("totalTokenCount", 0))
 
 
-def chat(messages: list[dict], max_tokens: int = MAX_OUTPUT_TOKENS,
-         keys: dict | None = None) -> tuple[str, int, str]:
+def chat(messages: list[dict], max_tokens: int = MAX_OUTPUT_TOKENS) -> tuple[str, int, str]:
     """(답변, 사용 토큰, 사용 모델)을 반환한다."""
-    attempts = []
-    for key in _candidates(keys, "groq", "GROQ_API_KEY"):
-        attempts += [(_call_groq, key, m, f"groq:{m}") for m in _groq_models()]
-    for key in _candidates(keys, "gemini", "GEMINI_API_KEY"):
-        attempts += [(_call_gemini, key, m, f"gemini:{m}") for m in _gemini_models()]
+    groq, gemini = (os.getenv(name, "").strip() for name in ("GROQ_API_KEY", "GEMINI_API_KEY"))
+    attempts = [(_call_groq, groq, m, f"groq:{m}") for m in _groq_models() if groq]
+    attempts += [(_call_gemini, gemini, m, f"gemini:{m}") for m in _gemini_models() if gemini]
     if not attempts:
         raise LLMUnavailable("Groq 또는 Gemini API 키가 없습니다.")
 
@@ -101,9 +80,3 @@ def chat(messages: list[dict], max_tokens: int = MAX_OUTPUT_TOKENS,
             last_error = e
     # 키 값이 오류 문구에 섞이지 않도록 종류만 전달한다
     raise LLMUnavailable(type(last_error).__name__)
-
-
-def available(keys: dict | None = None) -> dict:
-    """어떤 공급자의 키가 있는지 (값은 절대 돌려주지 않는다)."""
-    k = resolve_keys(keys)
-    return {"groq": bool(k["groq"]), "gemini": bool(k["gemini"])}

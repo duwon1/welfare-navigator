@@ -194,14 +194,12 @@ class CacheTests(TurnBase):
         self.assertEqual(self.ai.call_count, 2)
 
 
-class SampleDataTests(unittest.TestCase):
-    def test_samples_are_used_only_without_public_data(self):
+class NoDataTests(unittest.TestCase):
+    def test_missing_data_is_said_plainly(self):
         with mock.patch.object(chatbot, "_gov", None):
-            r = chatbot.turn({"state": state(topic="등록금")})
-        self.assertTrue(any("장학금" in h["name"] for h in r["hits"]))
-        self.assertTrue(all(h["link"].startswith("https://") for h in r["hits"]))
-        with mock.patch.object(chatbot, "_gov", gov.GovIndex(ITEMS)):
-            self.assertEqual(chatbot.turn({"state": state(topic="등록금")})["total"], 0)
+            r = chatbot.turn({"message": "월세"})
+        self.assertEqual((r["mode"], r["hits"]), ("unavailable", []))
+        self.assertIn("혜택 자료", r["answer"])
 
 
 class BadInputTests(TurnBase):
@@ -216,63 +214,31 @@ class BadInputTests(TurnBase):
         self.assertLessEqual(len(self.ai.call_args_list[0].args[0][-1]["content"]), chatbot.MAX_INPUT_CHARS)
 
 
-class LLMKeyTests(unittest.TestCase):
-    """AI 키: Groq 또는 Gemini 중 하나만 있어도 동작하고, 없으면 AI 없이 동작한다."""
+class LLMTests(unittest.TestCase):
+    """AI 키는 Groq와 Gemini 중 하나만 있어도 된다. Groq가 실패하면 Gemini로 넘어간다."""
 
-    def setUp(self):
-        cache._store.clear()
-        self.env = mock.patch.dict("os.environ", {"GROQ_API_KEY": "", "GEMINI_API_KEY": ""})
-        self.env.start()
-
-    def tearDown(self):
-        self.env.stop()
+    def ask(self, groq="", gemini="", **calls):
+        with mock.patch.dict("os.environ", {"GROQ_API_KEY": groq, "GEMINI_API_KEY": gemini}), \
+             mock.patch.object(llm, "_call_groq", **calls.get("groq_call", {"side_effect": RuntimeError("429")})), \
+             mock.patch.object(llm, "_call_gemini", **calls.get("gemini_call", {"return_value": ("젬", 5)})):
+            return llm.chat([{"role": "user", "content": "hi"}])
 
     def test_no_keys_raises_unavailable(self):
         with self.assertRaises(llm.LLMUnavailable):
-            llm.chat([{"role": "user", "content": "hi"}])
+            self.ask()
 
-    def test_only_gemini_key_uses_gemini(self):
-        with mock.patch.object(llm, "_call_gemini", return_value=("젬", 10)) as g, \
-             mock.patch.object(llm, "_call_groq") as q:
-            text, tokens, model = llm.chat([{"role": "user", "content": "hi"}], keys={"gemini": "k"})
-        self.assertEqual((text, tokens), ("젬", 10))
-        self.assertTrue(model.startswith("gemini:"))
-        q.assert_not_called()
+    def test_groq_is_used_first(self):
+        self.assertTrue(self.ask("a", "b", groq_call={"return_value": ("그", 3)})[2].startswith("groq:"))
 
-    def test_groq_failure_falls_back_to_gemini(self):
-        with mock.patch.object(llm, "_call_groq", side_effect=RuntimeError("429")), \
-             mock.patch.object(llm, "_call_gemini", return_value=("젬", 5)):
-            _, _, model = llm.chat([{"role": "user", "content": "hi"}], keys={"groq": "a", "gemini": "b"})
-        self.assertTrue(model.startswith("gemini:"))
-
-    def test_user_key_beats_env_key(self):
-        with mock.patch.dict("os.environ", {"GROQ_API_KEY": "env-key"}):
-            self.assertEqual(llm.resolve_keys({"groq": "user-key"})["groq"], "user-key")
-            self.assertEqual(llm.resolve_keys({})["groq"], "env-key")
-
-    def test_wrong_user_key_falls_back_to_server_key(self):
-        calls = []
-
-        def fake(key, model, messages, max_tokens):
-            calls.append(key)
-            if key == "bad":
-                raise RuntimeError("401")
-            return "ok", 3
-
-        with mock.patch.dict("os.environ", {"GROQ_API_KEY": "good"}), mock.patch.object(llm, "_call_groq", side_effect=fake):
-            text, _, _ = llm.chat([{"role": "user", "content": "hi"}], keys={"groq": "bad"})
-        self.assertEqual(text, "ok")
-        self.assertEqual(calls[0], "bad")
-        self.assertIn("good", calls)
+    def test_gemini_only_or_groq_failure_uses_gemini(self):
+        for groq in ("", "a"):
+            with self.subTest(groq=groq):
+                self.assertTrue(self.ask(groq, "b")[2].startswith("gemini:"))
 
     def test_error_message_never_contains_key(self):
-        with mock.patch.object(llm, "_call_groq", side_effect=RuntimeError("bad SECRETKEY")):
-            with self.assertRaises(llm.LLMUnavailable) as ctx:
-                llm.chat([{"role": "user", "content": "hi"}], keys={"groq": "SECRETKEY"})
+        with self.assertRaises(llm.LLMUnavailable) as ctx:
+            self.ask("SECRETKEY", groq_call={"side_effect": RuntimeError("bad SECRETKEY")})
         self.assertNotIn("SECRETKEY", str(ctx.exception))
-
-    def test_available_never_returns_key_values(self):
-        self.assertEqual(llm.available({"groq": "abc"}), {"groq": True, "gemini": False})
 
 
 if __name__ == "__main__":

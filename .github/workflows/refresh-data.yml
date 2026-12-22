@@ -22,7 +22,7 @@ jobs:
           DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
         run: |
           for attempt in 1 2 3; do
-            .venv/bin/python collect.py --strict && exit 0
+            .venv/bin/python collect.py && exit 0
             echo "${attempt}번째 실패"
             [ "$attempt" = 3 ] || sleep 300
           done

@@ -5,7 +5,6 @@
 """
 import json
 import re
-from pathlib import Path
 
 import cache
 import conditions
@@ -23,6 +22,7 @@ MAX_SHOWN = 12             # '그건 어디서 신청해?'에 쓸, 화면에 있
 
 GREETING = "안녕하세요! 어떤 도움이 필요하신지 편하게 말씀해 주세요."
 NEED_LINK = "이 서비스는 AI와 대화하며 혜택을 찾아요. 체험 링크로 들어오시면 바로 써 보실 수 있어요."
+NO_DATA = "혜택 자료를 아직 준비하지 못했어요. 잠시 후 다시 시도해 주세요."
 TRY_LATER = "지금은 AI를 쓸 수 없어요. 잠시 후 다시 시도해 주세요."
 SAY_AGAIN = "제가 잘 알아듣지 못했어요. 다시 한번 말씀해 주시겠어요?"
 SEE_CARD = "그 내용은 제가 가진 자료로는 답하기 어려워요. 카드의 '자세히 보기'나 문의처에서 확인해 주세요."
@@ -55,18 +55,7 @@ DETAIL_PROMPT = (
 )
 
 
-def _sample_index() -> gov.GovIndex:
-    """공공데이터가 없을 때 쓰는 직접 정리한 샘플 34개."""
-    rows = json.loads((Path(__file__).parent / "data" / "benefits.json").read_text(encoding="utf-8"))
-    return gov.GovIndex([{
-        "id": f"sample-{i}", "name": b["name"], "summary": b["summary"], "target": b["target"] + " " + " ".join(b["keywords"]),
-        "benefit": b["summary"], "how_to_apply": b["how_to_apply"], "deadline": "", "org": "", "org_type": "샘플",
-        "category": b["category"], "user_type": "", "support_type": "", "phone": "", "link": b["link"], "views": 0, "cond": None,
-    } for i, b in enumerate(rows)])
-
-
-_gov = gov.load_index()    # 공공데이터. 없으면 None → 샘플로 동작
-_samples = _sample_index()
+_gov = gov.load_index()    # 공공데이터. 받아 둔 파일이 없으면 None
 
 
 def _ai_caller():
@@ -177,7 +166,7 @@ def _listen(index, chat, message: str, before: dict, asked: str | None) -> tuple
 
 
 def turn(data: dict, use_ai: bool = True) -> dict:
-    index = _gov or _samples
+    index = _gov
     message, raw, asked, shown, offset = (data.get(k) for k in ("message", "state", "asked", "shown", "offset"))
     message = privacy.mask(message.strip())[:MAX_INPUT_CHARS] if isinstance(message, str) else ""
     if isinstance(raw, dict) and isinstance(raw.get("topic"), str):
@@ -185,12 +174,14 @@ def turn(data: dict, use_ai: bool = True) -> dict:
     state = conditions.clean_state(raw)
     asked = asked if isinstance(asked, str) and asked in conditions.QUESTION_FIELDS else None
     shown = [s for s in shown if isinstance(s, str)][:MAX_SHOWN] if isinstance(shown, list) else []
-    offset = offset if isinstance(offset, int) and 0 < offset < index.n else 0
+    offset = offset if isinstance(offset, int) and offset > 0 else 0
 
     result = {"state": state, "hits": [], "total": 0, "loose": False, "relax": [], "question": None, "notices": [],
               "mode": "rules", "tokens": 0}
     if not use_ai:
         return {**result, "answer": NEED_LINK, "mode": "unavailable"}
+    if index is None:
+        return {**result, "answer": NO_DATA, "mode": "unavailable"}
     key = json.dumps([cache.make_key(message), state, asked, shown], ensure_ascii=False) if message else None
     if key and (saved := cache.get(key)):
         return {**saved, "mode": "cache", "tokens": 0}
