@@ -6,6 +6,7 @@ const messagesEl = $('messages'), resultsEl = $('results'), input = $('input'), 
 const EMPTY = { target: 'me', region: null, age: null, status: {}, income: null, topic: '', terms: [], names: [], need: '', skipped: [], asked: 0 };
 const INCOME = ['50% 이하', '51~75%', '76~100%', '101~200%', '200% 초과'];
 const ERROR_TEXT = '문제가 생겼어요. 잠시 후 다시 시도해 주세요.';
+const TOO_MANY_TEXT = '요청이 너무 많아요. 잠시 후 다시 시도해 주세요.';
 
 let state = { ...EMPTY }, asked = null, shown = [], busy = false;
 
@@ -294,7 +295,10 @@ async function request(body) {
       headers: { 'Content-Type': 'application/json', 'X-Demo-Code': encodeURIComponent(demoCode) },
     });
     const data = await res.json();
-    if (!res.ok) return { mode: 'unavailable', answer: data.error || ERROR_TEXT, retry: true };
+    if (!res.ok) {                                       // Vercel 방화벽이 막으면 error가 문장이 아니라 객체로 온다
+      const answer = typeof data.error === 'string' ? data.error : res.status === 429 ? TOO_MANY_TEXT : ERROR_TEXT;
+      return { mode: 'unavailable', answer, retry: true };
+    }
     if (statusEl) statusEl.textContent = statusEl.dataset.label + data.total_tokens;
     if (demoNote) demoNote.hidden = data.ai_open;        // 코드가 틀렸으면 안내를 다시 보여 준다
     return { ...data, retry: data.ai_open };
