@@ -9,11 +9,18 @@ DEFAULT_DAILY_LIMIT = 50
 _lock = threading.Lock()
 _day = None
 _used = 0
+_local = False
+
+
+def run_locally() -> None:
+    """PC에서 python app.py 로 켰을 때만 부른다."""
+    global _local
+    _local = True
 
 
 def is_public() -> bool:
-    """공개 주소(Vercel)에서 도는 중인가? Vercel이 VERCEL 환경 변수를 넣어 준다."""
-    return bool(os.getenv("VERCEL"))
+    """공개 주소에서 도는 중인가? PC에서 직접 켠 경우가 아니면 모두 공개로 본다 (설정을 빠뜨려도 AI가 열리지 않게)."""
+    return not _local
 
 
 def ai_allowed(code: str) -> bool:

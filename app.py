@@ -165,6 +165,7 @@ def _daily_refresh_loop(stop: threading.Event | None = None) -> None:
 
 
 if __name__ == "__main__":
+    limits.run_locally()
     problems = check_env()
     if problems:
         print("\n[오류] 서버를 시작할 수 없습니다.")

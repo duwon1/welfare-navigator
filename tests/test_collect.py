@@ -1,8 +1,10 @@
 """공공데이터 수집 결과 판정 테스트 (실제 API는 부르지 않는다)."""
+import io
 import json
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -49,6 +51,40 @@ class StrictCollectTests(unittest.TestCase):
              mock.patch.object(collect, "run", return_value=False) as run:
             self.assertEqual(collect.main(["--strict"]), 1)
         self.assertTrue(run.call_args.kwargs["strict"])
+
+    def test_collected_time_is_korean(self):
+        self.run_collect(True)
+        self.assertTrue(json.loads(self.gov_path.read_text(encoding="utf-8"))["collected_at"].endswith("+09:00"))
+
+    def test_bad_key_never_appears_in_output(self):
+        out = io.StringIO()
+        with mock.patch.dict(collect.os.environ, {"DATA_GO_KR_KEY": " secret key "}), redirect_stdout(out):
+            self.assertEqual(collect.main([]), 1)              # 공백이 든 키는 요청을 보내기 전에 오류가 난다
+        self.assertNotIn("secret", out.getvalue())
+
+
+class StrictBokjiroTests(unittest.TestCase):
+    """복지로는 중앙부처와 지자체를 따로 받는다. 한쪽만 빠져도 알아채야 한다."""
+
+    def collect(self, central, local, strict=True):
+        def page(url):
+            total, rows = central if url.startswith(collect.BOKJIRO_CENTRAL) else local
+            first = "pageNo=1&" in url
+            items = "".join(f"<servList><servId>{i}</servId><servNm>혜택{i}</servNm></servList>" for i in range(rows if first else 0))
+            return collect.ET.fromstring(f"<r><totalCount>{total}</totalCount>{items}</r>")
+        with mock.patch.object(collect, "_xml_page", side_effect=page):
+            return collect.collect_bokjiro("key", lambda m: None, strict=strict)
+
+    def test_full_data_passes(self):
+        self.assertEqual(len(self.collect((10, 10), (100, 100))), 110)
+
+    def test_one_missing_or_short_source_fails(self):
+        for central, local in (((10, 10), (0, 0)), ((0, 0), (100, 100)), ((10, 10), (100, 89))):
+            with self.subTest(central=central, local=local), self.assertRaises(RuntimeError):
+                self.collect(central, local)
+
+    def test_default_keeps_what_it_got(self):
+        self.assertEqual(len(self.collect((10, 10), (0, 0), strict=False)), 10)
 
 
 if __name__ == "__main__":

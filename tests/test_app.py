@@ -3,7 +3,7 @@ import io
 import os
 import time
 import unittest
-from contextlib import redirect_stdout
+from contextlib import contextmanager, redirect_stdout
 from datetime import datetime, timedelta
 from unittest import mock
 
@@ -151,9 +151,12 @@ class PublicSiteTests(unittest.TestCase):
         old = chatbot._gov
         self.addCleanup(lambda: setattr(chatbot, "_gov", old))
 
-    def _env(self, **values):
-        clean = {k: v for k, v in os.environ.items() if k not in ("VERCEL", "DEMO_CODE")}
-        return mock.patch.dict(os.environ, {**clean, **values}, clear=True)
+    @contextmanager
+    def _env(self, local=False, **values):
+        clean = {k: v for k, v in os.environ.items() if k != "DEMO_CODE"}
+        with mock.patch.dict(os.environ, {**clean, **values}, clear=True), \
+             mock.patch.object(server.limits, "_local", local):
+            yield
 
     def _ask(self, headers=None):
         reply = {"answer": "ok", "mode": "ai", "tokens": 3, "sources": []}
@@ -161,8 +164,12 @@ class PublicSiteTests(unittest.TestCase):
             res = self.client.post("/api/chat", json={"message": "월세"}, headers=headers or {})
         return res, ans
 
+    def test_site_is_treated_as_public_unless_started_on_pc(self):
+        with mock.patch.dict(os.environ, {}, clear=True):      # VERCEL 변수가 없어도 AI가 열리면 안 된다
+            self.assertIs(self._ask()[1].call_args.kwargs["use_ai"], False)
+
     def test_only_the_right_code_opens_ai(self):
-        with self._env(VERCEL="1", DEMO_CODE="abc"):
+        with self._env(DEMO_CODE="abc"):
             for code, expected in (("abc", True), ("wrong", False), (None, False)):
                 with self.subTest(code=code):
                     res, ans = self._ask({"X-Demo-Code": code} if code else None)
@@ -172,29 +179,29 @@ class PublicSiteTests(unittest.TestCase):
 
     def test_code_may_contain_any_characters(self):
         from urllib.parse import quote
-        with self._env(VERCEL="1", DEMO_CODE="가 나&+%"):     # 브라우저는 encodeURIComponent로 보낸다
+        with self._env(DEMO_CODE="가 나&+%"):     # 브라우저는 encodeURIComponent로 보낸다
             self.assertTrue(self._ask({"X-Demo-Code": quote("가 나&+%")})[1].call_args.kwargs["use_ai"])
 
     def test_total_tokens_are_not_public(self):
-        with self._env(VERCEL="1", DEMO_CODE="abc"):
+        with self._env(DEMO_CODE="abc"):
             self.assertNotIn("total_tokens", self._ask()[0].get_json())
             self.assertNotIn("사용 토큰", self.client.get("/").get_data(as_text=True))
-        with self._env():
+        with self._env(local=True):
             self.assertIn("total_tokens", self._ask()[0].get_json())
             self.assertIn("사용 토큰", self.client.get("/").get_data(as_text=True))
 
     def test_public_visitors_have_separate_limits(self):
-        with self._env(VERCEL="1"):
+        with self._env():
             codes = {self._ask({"X-Forwarded-For": f"203.0.113.{i}"})[0].status_code for i in range(21)}
         self.assertEqual(codes, {200})
 
     def test_same_public_visitor_is_limited(self):
-        with self._env(VERCEL="1"):
+        with self._env():
             codes = [self._ask({"X-Forwarded-For": "203.0.113.7"})[0].status_code for _ in range(21)]
         self.assertEqual((codes[19], codes[20]), (200, 429))
 
     def test_forwarded_header_is_ignored_on_pc(self):
-        with self._env():
+        with self._env(local=True):
             codes = [self._ask({"X-Forwarded-For": f"203.0.113.{i}"})[0].status_code for i in range(21)]
         self.assertEqual(codes[20], 429)
 
@@ -211,9 +218,9 @@ class PublicSiteTests(unittest.TestCase):
         self.assertNotIn("데이터 기준일", self.client.get("/").get_data(as_text=True))
 
     def test_demo_notice_only_on_public_site(self):
-        with self._env(VERCEL="1"):
-            self.assertIn(self.NOTICE, self.client.get("/").get_data(as_text=True))
         with self._env():
+            self.assertIn(self.NOTICE, self.client.get("/").get_data(as_text=True))
+        with self._env(local=True):
             self.assertNotIn(self.NOTICE, self.client.get("/").get_data(as_text=True))
 
     def test_search_engines_are_told_to_stay_out(self):
