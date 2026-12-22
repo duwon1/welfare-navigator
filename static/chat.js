@@ -1,5 +1,5 @@
 /* 대화 화면. 조건(state)은 이 화면이 들고 있다가 요청마다 보내고, 서버가 돌려준 값으로 바꾼다.
-   버튼·조건 수정·더 보기는 message 없이 보내서 AI를 쓰지 않는다. */
+   버튼·조건 수정·더 보기는 message 없이 보낸다. 더 보기는 AI를 쓰지 않는다. */
 const $ = id => document.getElementById(id);
 const CONFIG = JSON.parse($('config').textContent);      // 대상, 지역, 조건 이름 (서버가 넣어 준다)
 const messagesEl = $('messages'), input = $('input'), sendBtn = $('send'), statusEl = $('status'), demoNote = $('demoNote');
@@ -165,24 +165,35 @@ function showAnswer(data) {
     const cards = el('div', 'cards');
     cards.append(...data.hits.map(makeCard));
     wrap.append(cards);
-    if (data.total > data.hits.length) wrap.append(moreButton(cards, base, data.hits.length, data.total));
   }
+  if (data.total > data.hits.length) addRelated(wrap, data);
   if (MODE_LABEL[data.mode]) wrap.append(el('div', 'tag ai', MODE_LABEL[data.mode]));
   return wrap;
 }
-function moreButton(cards, base, offset, total) {
-  const b = button('btn ghost more', `더 보기 (${total - offset}개 남음)`, async () => {
+/* AI가 고르지 않은 혜택. 고른 것이 있으면 버튼을 눌러야 보이고, 하나도 없으면 처음부터 보인다 */
+function addRelated(wrap, data) {
+  const base = data.state, exclude = data.hits.map(h => h.id), left = data.total - exclude.length;
+  const title = el('div', 'loose', '관련 있을 수 있는 혜택'), cards = el('div', 'cards');
+  let offset = 0;
+  const more = button('btn ghost more', '', async () => {
     if (busy) return;
-    const data = await request({ state: base, offset });
-    if (!data || data.mode === 'unavailable') { if (data) addMessage('bot', data.answer); return; }
-    const added = data.hits.map(makeCard);
-    cards.append(...added);
-    shown = [...shown, ...data.hits.map(h => h.id)].slice(-12);
-    offset += data.hits.length;
-    if (offset >= total || !data.hits.length) b.remove(); else b.textContent = `더 보기 (${total - offset}개 남음)`;
-    if (added[0]) added[0].querySelector('a')?.focus({ preventScroll: true });
+    const next = await request({ state: base, offset, exclude });
+    if (!next) return;
+    if (next.mode === 'unavailable') { addMessage('bot', next.answer); return; }
+    shown = [...shown, ...next.others.map(h => h.id)].slice(-12);
+    add(next.others)?.querySelector('a')?.focus({ preventScroll: true });
   });
-  return b;
+  function add(hits) {
+    if (!offset && hits.length) more.before(title, cards);
+    const added = hits.map(makeCard);
+    cards.append(...added);
+    offset += hits.length;
+    more.textContent = `관련 있을 수 있는 혜택 더 보기 (${left - offset}개)`;
+    if (offset >= left || (offset && !hits.length)) more.remove();
+    return added[0];
+  }
+  wrap.append(more);
+  add(data.others);
 }
 
 /* 서버에 묻고 답을 돌려준다. 실패하면 화면에 알리고 null */
@@ -220,7 +231,7 @@ async function ask(body, say) {
   document.querySelectorAll('.answers').forEach(b => b.remove());      // 지난 질문의 버튼은 없앤다
   state = data.state;
   asked = data.question ? data.question.field : null;
-  if (data.hits.length) shown = data.hits.map(h => h.id);
+  if (data.hits.length || data.others.length) shown = [...data.hits, ...data.others].map(h => h.id);
   drawBar();
   showAnswer(data);
   mine.scrollIntoView({ block: 'start' });
