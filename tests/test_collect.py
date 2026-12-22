@@ -1,4 +1,5 @@
 """공공데이터 수집 결과 판정 테스트 (실제 API는 부르지 않는다)."""
+import http.client
 import io
 import json
 import sys
@@ -85,6 +86,29 @@ class StrictBokjiroTests(unittest.TestCase):
 
     def test_default_keeps_what_it_got(self):
         self.assertEqual(len(self.collect((10, 10), (0, 0), strict=False)), 10)
+
+
+class RetryTests(unittest.TestCase):
+    """공공데이터 서버가 중간에 연결을 끊어도 다시 시도한다."""
+    DROPS = (http.client.RemoteDisconnected("끊김"), ConnectionResetError("끊김"), http.client.IncompleteRead(b""))
+
+    def test_dropped_connection_is_retried(self):
+        for name, call, body in (("정부24", lambda: collect.fetch_page("k", 1), b'{"data": []}'),
+                                 ("복지로", lambda: collect._xml_page("http://x"), b"<r><resultCode>0</resultCode></r>")):
+            for drop in self.DROPS:
+                with self.subTest(name=name, drop=type(drop).__name__), \
+                     mock.patch.object(collect.time, "sleep"), \
+                     mock.patch.object(collect.urllib.request, "urlopen", side_effect=[drop, io.BytesIO(body)]) as opened:
+                    self.assertIsNotNone(call())
+                    self.assertEqual(opened.call_count, 2)
+
+    def test_gives_up_without_showing_the_address(self):
+        with mock.patch.object(collect.time, "sleep"), \
+             mock.patch.object(collect.urllib.request, "urlopen", side_effect=ConnectionResetError("serviceKey=secret")):
+            for call in (lambda: collect.fetch_page("secret", 1), lambda: collect._xml_page("http://x?serviceKey=secret")):
+                with self.assertRaises(RuntimeError) as ctx:
+                    call()
+                self.assertNotIn("secret", str(ctx.exception))
 
 
 if __name__ == "__main__":
