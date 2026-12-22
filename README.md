@@ -16,6 +16,20 @@ AI와 대화하며 내 상황에 맞는 복지 혜택을 찾는 서비스입니�
 - **가족의 혜택도 찾습니다.** "어머니가 70세인데"라고 하면 대상을 부모님으로 바꾸고 내 나이와 직업은 비웁니다.
 - **AI 호출을 아낍니다.** 메시지 하나에 최대 두 번, 버튼·조건 고치기에 한 번 부르고, 더 보기에는 부르지 않습니다.
 
+## 평가 결과
+처음 보는 상황 20개로 고르는 방법을 비교하고, 말 60개로 알아듣기를 쟀습니다. (2026-12-22)
+
+| | 정답이 나온 상황 | 보여 준 혜택 중 정답 |
+|---|---|---|
+| 글자가 겹치는 순서로 4개 | 17 / 20 | 35% |
+| **후보 20개에서 AI가 고르기 (지금)** | **19 / 20** | **67%** |
+
+- 보여 준 것 중 정답은 목표 75%에 못 미쳤습니다. 맞는 혜택이 하나뿐일 때도 네 개를 채워 고르는 일이 많습니다.
+- 말을 조건으로 바꾸기는 60개 중 56개를 맞혔습니다. 첫 결과는 36개였습니다.
+- 정답은 사람이 아니라 AI 4개가 따로 판정하고, 갈린 것은 모두 같아질 때까지 다시 봐서 정했습니다.
+
+원인을 찾은 과정과 틀린 사례는 [평가 기록](docs/process/evaluation.md)에 있습니다.
+
 ## 동작 흐름
 ```mermaid
 flowchart TD
@@ -38,12 +52,12 @@ flowchart TD
 Python 3.12에서 확인했습니다.
 ```bash
 pip install -r requirements.txt
-cp .env.example .env      # GROQ_API_KEY 또는 GEMINI_API_KEY 를 넣는다
+cp .env.example .env      # GEMINI_API_KEY 또는 GROQ_API_KEY 를 넣는다
 python app.py
 ```
-켤 때마다 최신 혜택 자료를 내려받은 뒤 http://127.0.0.1:5000 에서 시작합니다. AI 키 발급: [Groq](https://console.groq.com/keys), [Google AI Studio](https://aistudio.google.com/apikey)
+켤 때마다 최신 혜택 자료를 내려받은 뒤 http://127.0.0.1:5000 에서 시작합니다. AI 키 발급: [Google AI Studio](https://aistudio.google.com/apikey), [Groq](https://console.groq.com/keys)
 
-Groq를 먼저 쓰고, 한도가 끝나거나 실패하면 다른 모델과 Gemini로 넘어갑니다. 모델은 `.env`에서 바꿀 수 있습니다.
+Gemini(`gemini-3.5-flash-lite`)를 먼저 쓰고, 한도가 끝나거나 실패하면 Groq(`openai/gpt-oss-20b`)로 넘어갑니다. 무료 한도를 아끼려고 둘 다 가벼운 모델을 씁니다. 키는 하나만 있어도 되고, 모델은 `.env`에서 바꿀 수 있습니다.
 
 ## 혜택 자료
 GitHub Actions가 매일 05:17(한국 시간)에 공공데이터를 받아 이 저장소의 [Releases](https://github.com/duwon1/welfare-navigator/releases/tag/data)에 올립니다. 하나라도 다 받지 못한 날은 바꾸지 않고 마지막 자료를 그대로 씁니다.
@@ -67,7 +81,7 @@ GitHub Actions가 매일 05:17(한국 시간)에 공공데이터를 받아 이 �
 | 큰 요청, 검색 로봇 | 64KB 초과 거절, `noindex`와 `robots.txt` |
 
 1. Vercel에서 이 저장소를 연결합니다.
-2. 환경 변수에 `GROQ_API_KEY` 또는 `GEMINI_API_KEY`, `DEMO_CODE`를 넣습니다. **AI 키는 반드시 결제가 연결되지 않은 것을 씁니다.** 요금을 확실히 막아 주는 것은 이것뿐입니다.
+2. 환경 변수에 `GEMINI_API_KEY`와 `GROQ_API_KEY` 중 하나 이상, 그리고 `DEMO_CODE`를 넣습니다. **AI 키는 반드시 결제가 연결되지 않은 것을 씁니다.** 요금을 확실히 막아 주는 것은 이것뿐입니다.
 3. Deploy Hook 주소를 GitHub secret `VERCEL_DEPLOY_HOOK_URL`에 넣으면 자료를 새로 받을 때마다 다시 배포됩니다.
 4. Vercel 방화벽에서 `/api/chat`에 IP당 60초 20회 규칙을 추가합니다. 코드의 제한은 서버마다 따로 세기 때문입니다.
 
@@ -84,7 +98,7 @@ conditions.py      조건 목록, 혜택과 조건 비교
 matcher.py         맞지 않는 혜택 빼기와 순위
 questions.py       다음 질문 고르기
 gov.py             혜택 자료 읽기와 글자 검색(BM25)
-llm.py             Groq·Gemini 호출
+llm.py             Gemini·Groq 호출
 limits.py          체험 코드와 하루 사용 횟수
 privacy.py         주민등록번호 가리기
 cache.py           같은 질문의 답 1시간 보관
@@ -92,8 +106,8 @@ collect.py         공공데이터 받기 (GitHub Actions)
 fetch_data.py      받아 둔 자료 내려받기 (PC, Vercel)
 templates/ static/ 화면
 tests/             자동 테스트
-eval/              평가 문제와 정답
-docs/              설계 문서
+eval/              평가 문제, 정답, 결과
+docs/              설계 문서, 평가 기록
 ```
 
 ## 테스트
@@ -106,3 +120,5 @@ AI와 공공데이터 서버를 부르지 않으며 키가 필요 없습니다.
 - 복지로 자료에는 나이·상황 조건이 따로 없어 "확인 필요"로 표시되는 경우가 많습니다.
 - 주민등록번호 형식은 AI에 보내기 전에 가리지만, 다른 개인정보는 가리지 않습니다.
 - 글자가 겹치는 정도로 찾으므로, AI가 공식 용어로 바꿔 주지 못한 표현은 놓칠 수 있습니다.
+- 주제는 비슷하지만 물은 것과 다른 혜택이 섞여 나올 수 있습니다. 보여 준 혜택 셋 중 하나꼴입니다.
+- Gemini가 붐벼 Groq로 넘어갔을 때의 정확도는 재지 않았습니다.
