@@ -1,0 +1,32 @@
+# 실제 AI로 이전 버전과 새 버전을 비교한다. 확인이 끝나면 직접 실행할 때만 돌게 둔다.
+name: 평가
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/guided-chat]
+    paths: ["eval/run_eval.py", ".github/workflows/eval.yml"]
+permissions:
+  contents: read
+concurrency: eval
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: python3 -m venv .venv && .venv/bin/pip install -q -r requirements.txt
+      - run: .venv/bin/python fetch_data.py
+      - name: 이전 버전 꺼내기
+        run: |
+          mkdir ../old && git archive a835e3d | tar -x -C ../old
+          cp data/*.json ../old/data/
+      - name: 평가
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: .venv/bin/python eval/run_eval.py "$(realpath ../old)"
+      - name: 결과 출력
+        run: .venv/bin/python -c "import json;print('RESULT'+json.dumps(json.load(open('eval/results.json',encoding='utf-8'))))"
