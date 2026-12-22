@@ -235,13 +235,31 @@ class LLMTests(unittest.TestCase):
             with self.subTest(groq=groq):
                 self.assertTrue(self.ask(groq, "b")[2].startswith("gemini:"))
 
-    def test_schema_uses_the_larger_model_first(self):
+    def test_only_light_models_are_used(self):
         used = []
-        call = {"side_effect": lambda key, model, messages, max_tokens, schema: used.append((model, schema)) or ("{}", 1)}
-        with mock.patch.dict("os.environ", {"GROQ_API_KEY": "a", "GEMINI_API_KEY": ""}), mock.patch.object(llm, "_call_groq", **call):
-            llm.chat([{"role": "user", "content": "hi"}])
+        fail = lambda key, model, *_: used.append(model) or (_ for _ in ()).throw(RuntimeError("429"))
+        with mock.patch.dict("os.environ", {"GROQ_API_KEY": "a", "GEMINI_API_KEY": "b"}), \
+             mock.patch.object(llm, "_call_groq", side_effect=fail), mock.patch.object(llm, "_call_gemini", side_effect=fail), \
+             self.assertRaises(llm.LLMUnavailable):
             llm.chat([{"role": "user", "content": "hi"}], schema={"type": "object"})
-        self.assertEqual(used, [("openai/gpt-oss-20b", None), ("openai/gpt-oss-120b", {"type": "object"})])
+        self.assertEqual(used, ["openai/gpt-oss-20b", "gemini-3.5-flash-lite"])
+
+    def test_gemini_is_held_to_the_schema(self):
+        reply = mock.MagicMock()
+        reply.__enter__.return_value.read.return_value = json.dumps(
+            {"candidates": [{"content": {"parts": [{"text": "{}"}]}}], "usageMetadata": {"totalTokenCount": 7}}).encode()
+        schema = {"type": "object", "properties": {"topic": {"type": "string"}}}
+        with mock.patch.object(llm.urllib.request, "urlopen", return_value=reply) as urlopen:
+            result = llm._call_gemini("k", "gemini-3.5-flash-lite", [{"role": "user", "content": "hi"}], 100, schema)
+        config = json.loads(urlopen.call_args.args[0].data)["generationConfig"]
+        self.assertEqual(result, ("{}", 7))
+        self.assertEqual(config, {"maxOutputTokens": 100, "responseFormat": {"text": {"mimeType": "APPLICATION_JSON", "schema": schema}}})
+
+    def test_error_message_tells_the_status_code(self):
+        error = llm.urllib.error.HTTPError("https://x", 429, "too many", {}, None)
+        with self.assertRaises(llm.LLMUnavailable) as ctx:
+            self.ask("", "b", gemini_call={"side_effect": error})
+        self.assertIn("429", str(ctx.exception))
 
     def test_error_message_never_contains_key(self):
         with self.assertRaises(llm.LLMUnavailable) as ctx:

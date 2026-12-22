@@ -1,7 +1,7 @@
 """LLM 호출 (Groq, Google Gemini).
 
 - 키는 환경 변수(PC에서는 .env)에서 읽는다.
-- Groq → Gemini 순서로 시도하고, 모델이 실패(한도 초과 등)하면 대체 모델로 넘어간다.
+- 무료 한도를 아끼려고 가벼운 모델만 쓴다. Groq가 실패(한도 초과 등)하면 Gemini로 넘어간다.
 - 쓸 수 있는 키가 하나도 없거나 모두 실패하면 LLMUnavailable → 챗봇은 나중에 다시 시도해 달라고 안내한다.
 """
 import json
@@ -15,18 +15,6 @@ GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:ge
 
 class LLMUnavailable(Exception):
     """모든 호출이 실패했거나 사용할 키가 없을 때 발생."""
-
-
-def _groq_models() -> list[str]:
-    primary = os.getenv("GROQ_MODEL", "openai/gpt-oss-20b")
-    fallback = os.getenv("GROQ_FALLBACK_MODEL", "openai/gpt-oss-120b")
-    return list(dict.fromkeys([primary, fallback]))
-
-
-def _gemini_models() -> list[str]:
-    primary = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
-    fallback = os.getenv("GEMINI_FALLBACK_MODEL", "gemini-2.5-flash-lite")
-    return list(dict.fromkeys([primary, fallback]))
 
 
 def _call_groq(api_key: str, model: str, messages: list[dict], max_tokens: int, schema: dict | None) -> tuple[str, int]:
@@ -47,11 +35,9 @@ def _call_gemini(api_key: str, model: str, messages: list[dict], max_tokens: int
     system = "\n\n".join(m["content"] for m in messages if m["role"] == "system")
     contents = [{"role": "model" if m["role"] == "assistant" else "user", "parts": [{"text": m["content"]}]}
                 for m in messages if m["role"] != "system"]
-    config = {"maxOutputTokens": max_tokens, "temperature": 0.2}
-    if "flash" in model:
-        config["thinkingConfig"] = {"thinkingBudget": 0}   # 생각 토큰 절약
-    if schema:
-        config["responseMimeType"] = "application/json"
+    config = {"maxOutputTokens": max_tokens}
+    if schema:                                             # Groq와 같은 모양의 JSON만 나오게 강제한다
+        config["responseFormat"] = {"text": {"mimeType": "APPLICATION_JSON", "schema": schema}}
     body = {"contents": contents, "generationConfig": config}
     if system:
         body["systemInstruction"] = {"parts": [{"text": system}]}
@@ -68,10 +54,11 @@ def _call_gemini(api_key: str, model: str, messages: list[dict], max_tokens: int
 
 
 def chat(messages: list[dict], max_tokens: int = MAX_OUTPUT_TOKENS, schema: dict | None = None) -> tuple[str, int, str]:
-    """(답변, 사용 토큰, 사용 모델)을 반환한다. schema를 주면 그 모양의 JSON을 받고, 더 정확한 큰 모델을 먼저 쓴다."""
+    """(답변, 사용 토큰, 사용 모델)을 반환한다. schema를 주면 그 모양의 JSON을 받는다."""
     groq, gemini = (os.getenv(name, "").strip() for name in ("GROQ_API_KEY", "GEMINI_API_KEY"))
-    attempts = [(_call_groq, groq, m, f"groq:{m}") for m in _groq_models()[::-1 if schema else 1] if groq]
-    attempts += [(_call_gemini, gemini, m, f"gemini:{m}") for m in _gemini_models() if gemini]
+    attempts = [(call, key, model, f"{name}:{model}") for call, key, name, model in (
+        (_call_groq, groq, "groq", os.getenv("GROQ_MODEL", "openai/gpt-oss-20b")),
+        (_call_gemini, gemini, "gemini", os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite"))) if key]
     if not attempts:
         raise LLMUnavailable("Groq 또는 Gemini API 키가 없습니다.")
 
@@ -82,5 +69,6 @@ def chat(messages: list[dict], max_tokens: int = MAX_OUTPUT_TOKENS, schema: dict
             return text, tokens, label
         except Exception as e:  # 한도 초과(429), 잘못된 키, 모델 오류 모두 다음 후보로
             last_error = e
-    # 키 값이 오류 문구에 섞이지 않도록 종류만 전달한다
-    raise LLMUnavailable(type(last_error).__name__)
+    # 키 값이 오류 문구에 섞이지 않도록 종류와 상태 번호만 전달한다
+    status = getattr(last_error, "code", None) or getattr(last_error, "status_code", "")
+    raise LLMUnavailable(f"{type(last_error).__name__} {status}".strip())

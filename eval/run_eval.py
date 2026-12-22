@@ -48,9 +48,10 @@ def patient_chat(messages, **kwargs):
         try:
             text, tokens, model = _real_chat(messages, **kwargs)
             models[model] = models.get(model, 0) + 1
-            time.sleep(3)
+            time.sleep(6)        # 무료 한도가 1분에 10번이다
             return text, tokens, model
-        except llm.LLMUnavailable:
+        except llm.LLMUnavailable as e:
+            print("AI 실패:", e, flush=True)
             if wait is None:
                 raise OutOfQuota from None      # 하루 한도가 끝났다 → 지금까지 한 것만 저장한다
             time.sleep(wait)
