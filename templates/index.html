@@ -28,11 +28,16 @@
         <button type="button" class="chip">대학생 등록금 지원</button>
         <button type="button" class="chip">자영업 대출 지원</button>
       </div>
+      {% if public %}<p class="demo-note" id="demoNote">체험 링크로 들어오면 AI 답변을 볼 수 있어요. 지금은 검색 결과만 보여 드려요.</p>{% endif %}
       <form id="form" class="input-row">
         <input id="input" type="text" maxlength="300" placeholder="예: 부모님이 65세인데 받을 수 있는 게 있을까?" autocomplete="off">
         <button type="submit" id="send" class="btn">전송</button>
       </form>
-      <div class="status" id="status">사용 토큰: 0</div>
+      <div class="status">
+        <div>입력한 내용은 AI 업체로 전송됩니다. 주민등록번호 같은 개인정보는 넣지 마세요.</div>
+        {% if data_date %}<div>데이터 기준일 {{ data_date }}</div>{% endif %}
+        {% if not public %}<div id="status">사용 토큰: 0</div>{% endif %}
+      </div>
     </section>
   </main>
 
@@ -41,6 +46,18 @@
     const $ = id => document.getElementById(id);
     const messagesEl = $('messages'), input = $('input'), sendBtn = $('send'), statusEl = $('status');
     const history = [];
+
+    /* 체험 링크(주소 끝 #demo=코드)로 들어오면 코드를 이 탭에만 기억하고 주소창에서 지운다 */
+    const demoNote = $('demoNote');
+    let demoCode = '';
+    try { demoCode = sessionStorage.getItem('demoCode') || ''; } catch (e) { /* 저장소를 막아 둔 브라우저 */ }
+    const fromLink = new URLSearchParams(location.hash.slice(1)).get('demo');
+    if (fromLink) {
+      demoCode = fromLink;
+      try { sessionStorage.setItem('demoCode', demoCode); } catch (e) { /* 이번 화면에서만 쓴다 */ }
+      window.history.replaceState(null, '', location.pathname);
+    }
+    if (demoNote) demoNote.hidden = !!demoCode;
 
     const MODE_LABEL = { 'ai': 'AI 답변', 'cache': '저장된 답변 (토큰 0)', 'search-only': 'AI 없이 검색 결과만', 'not-found': '자료 없음', 'ask': '추가 정보 필요 (토큰 0)' };
 
@@ -96,14 +113,15 @@
       sendBtn.disabled = true;
       const loading = addMessage('bot', '찾는 중...', null, 'typing');
       try {
-        const res = await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: text, history: history.slice(-8) }) });
+        const res = await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Demo-Code': encodeURIComponent(demoCode) }, body: JSON.stringify({ message: text, history: history.slice(-8) }) });
         const data = await res.json();
         loading.remove();
         if (!res.ok) { addMessage('bot', data.error || '문제가 생겼어요. 잠시 후 다시 시도해 주세요.'); return; }
         addMessage('bot', data.answer, data);
         history.push({ role: 'user', content: text });
         history.push({ role: 'assistant', content: data.answer });
-        statusEl.textContent = '사용 토큰: ' + data.total_tokens;
+        {% if not public %}statusEl.textContent = '사용 토큰: ' + data.total_tokens;{% endif %}
+        if (demoNote) demoNote.hidden = data.ai_open;   // 코드가 틀렸으면 안내를 다시 보여 준다
       } catch (e) {
         loading.remove();
         addMessage('bot', '문제가 생겼어요. 잠시 후 다시 시도해 주세요.');

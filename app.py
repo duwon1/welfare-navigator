@@ -10,6 +10,7 @@ import threading
 import time
 from collections import defaultdict, deque
 from datetime import datetime
+from urllib.parse import unquote
 
 from dotenv import load_dotenv
 from flask import Flask, jsonify, render_template, request
@@ -19,8 +20,10 @@ load_dotenv()
 import chatbot  # noqa: E402  (.env를 먼저 읽은 뒤 불러온다)
 import collect  # noqa: E402
 import gov  # noqa: E402
+import limits  # noqa: E402
 
 app = Flask(__name__)
+app.config["MAX_CONTENT_LENGTH"] = 64 * 1024   # 이보다 큰 요청은 읽지 않고 거절한다
 total_tokens = 0
 _token_lock = threading.Lock()
 STALE_SECONDS = 24 * 3600   # 받은 지 하루가 지나면 새로 받는다 (서버를 켤 때, 그리고 켜 둔 동안에도)
@@ -46,15 +49,34 @@ def _rate_limited(ip: str) -> bool:
     return False
 
 
+def _client_ip() -> str:
+    """접속자 IP. Vercel은 X-Forwarded-For를 실제 IP로 덮어써서 위조할 수 없다. PC에서는 이 값을 믿지 않는다."""
+    if limits.is_public():
+        return request.headers.get("X-Forwarded-For", "").split(",")[0].strip() or "unknown"
+    return request.remote_addr or "unknown"
+
+
+@app.after_request
+def _keep_out_of_search(response):
+    response.headers["X-Robots-Tag"] = "noindex"
+    return response
+
+
+@app.get("/robots.txt")
+def robots():
+    return "User-agent: *\nDisallow: /\n", {"Content-Type": "text/plain; charset=utf-8"}
+
+
 @app.get("/")
 def index():
-    return render_template("index.html")
+    data_date = chatbot._gov.collected_at[:10] if chatbot._gov else ""
+    return render_template("index.html", public=limits.is_public(), data_date=data_date)
 
 
 @app.post("/api/chat")
 def chat():
     global total_tokens
-    if _rate_limited(request.remote_addr or "unknown"):
+    if _rate_limited(_client_ip()):
         return jsonify({"error": "요청이 너무 많아요. 잠시 후 다시 시도해 주세요."}), 429
 
     data = request.get_json(silent=True)
@@ -65,10 +87,12 @@ def chat():
     if not isinstance(message, str) or not isinstance(history, list):
         return jsonify({"error": "잘못된 요청입니다."}), 400
 
-    result = chatbot.answer(message, history)
+    ai_open = limits.ai_allowed(unquote(request.headers.get("X-Demo-Code", "")))
+    result = {**chatbot.answer(message, history, use_ai=ai_open), "ai_open": ai_open}
     with _token_lock:
         total_tokens += result.get("tokens", 0)
-        result["total_tokens"] = total_tokens
+        if not limits.is_public():
+            result["total_tokens"] = total_tokens
     return jsonify(result)
 
 
@@ -141,6 +165,7 @@ def _daily_refresh_loop(stop: threading.Event | None = None) -> None:
 
 
 if __name__ == "__main__":
+    limits.run_locally()
     problems = check_env()
     if problems:
         print("\n[오류] 서버를 시작할 수 없습니다.")

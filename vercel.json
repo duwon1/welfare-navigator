@@ -1,0 +1,5 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "python collect.py --strict && python -c \"import app; assert app.chatbot._gov.n > 10000\"",
+  "regions": ["icn1"]
+}

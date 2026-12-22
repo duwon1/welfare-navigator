@@ -1,0 +1,21 @@
+# 배포된 사이트의 공공데이터를 일주일에 한 번 새로 받는다 (재배포하면 빌드할 때 받는다)
+name: 공공데이터 갱신
+on:
+  schedule:
+    - cron: "17 20 * * 0"   # 매주 월요일 05:17 (한국 시간)
+  workflow_dispatch:
+permissions: {}
+jobs:
+  redeploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: 재배포 요청
+        env:
+          HOOK: ${{ secrets.VERCEL_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -z "$HOOK" ]; then
+            echo "VERCEL_DEPLOY_HOOK_URL 이 없어 건너뜁니다."
+            exit 0
+          fi
+          curl -fsS -o /dev/null -X POST "$HOOK"

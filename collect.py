@@ -1,6 +1,7 @@
 """행정안전부 '대한민국 공공서비스(혜택) 정보' API에서 혜택 전체를 수집해 data/gov24_services.json 으로 저장한다.
 
 실행: python collect.py          (하루 1회 정도 실행하면 최신 상태를 유지할 수 있다)
+      python collect.py --strict (배포 빌드용. 일부라도 못 받으면 실패로 끝난다)
 필요: .env 의 DATA_GO_KR_KEY (공공데이터포털에서 발급한 일반 인증키)
 """
 import json
@@ -11,7 +12,7 @@ import time
 import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -27,6 +28,8 @@ BOKJIRO_LOCAL = "https://apis.data.go.kr/B554287/LocalGovernmentWelfareInformati
 BOKJIRO_ROWS = 500
 PER_PAGE = 1000
 RETRIES = 3
+KST = timezone(timedelta(hours=9))   # 빌드 서버가 외국에 있어도 기준일은 한국 날짜로 적는다
+STRICT_MIN_RATIO = 0.9   # --strict 일 때 전체 건수의 이 비율보다 적게 받으면 실패로 본다
 
 
 class AuthError(RuntimeError):
@@ -118,16 +121,17 @@ def _bokjiro_item(el: ET.Element, central: bool) -> dict:
     }
 
 
-def collect_bokjiro(key: str, log=print, progress=None) -> list[dict]:
+def collect_bokjiro(key: str, log=print, progress=None, strict: bool = False) -> list[dict]:
     items = []
     for label, base, central in (("중앙부처", BOKJIRO_CENTRAL, True), ("지자체", BOKJIRO_LOCAL, False)):
         start, span = (55, 5) if central else (60, 40)      # 전체 진행률에서 이 단계가 차지하는 구간(%)
-        page, got = 1, 0
+        page, got, expected = 1, 0, 0
         while True:
             extra = "&callTp=L&srchKeyCode=003" if central else ""
             root = _xml_page(f"{base}?pageNo={page}&numOfRows={BOKJIRO_ROWS}{extra}&serviceKey={key}")
             rows = root.findall("servList")
             total = int(root.findtext("totalCount") or 0)
+            expected = max(expected, total)
             items += [_bokjiro_item(r, central) for r in rows if r.findtext("servNm")]
             got += len(rows)
             log(f"복지로 {label} {page}페이지: {len(rows)}건 (누적 {got} / 전체 {total})")
@@ -136,12 +140,15 @@ def collect_bokjiro(key: str, log=print, progress=None) -> list[dict]:
             if not rows or got >= total:
                 break
             page += 1
+        if strict and (not expected or got < expected * STRICT_MIN_RATIO):
+            raise RuntimeError(f"복지로 {label}를 다 받지 못했습니다: {got} / {expected}건")
     return items
 
 
-def run(key: str, log=print, progress=None) -> bool:
+def run(key: str, log=print, progress=None, strict: bool = False) -> bool:
     """수집 전체를 실행한다. 성공하면 True. (웹 서버의 '데이터 받기'와 python collect.py 가 같이 쓴다)
-    키는 요청 주소에만 쓰고 로그·오류 메시지에는 넣지 않는다."""
+    키는 요청 주소에만 쓰고 로그·오류 메시지에는 넣지 않는다.
+    strict=True(배포 빌드용)면 일부라도 빠졌을 때 False를 돌려줘 빌드를 멈추게 한다."""
     items, page, total = [], 1, None
     while True:
         body = fetch_page(key, page)
@@ -159,8 +166,12 @@ def run(key: str, log=print, progress=None) -> bool:
         log("수집된 데이터가 없어 파일을 바꾸지 않았습니다. 인증키와 활용신청 상태를 확인하세요.")
         return False
 
+    if strict and len(items) < (total or 0) * STRICT_MIN_RATIO:
+        log(f"정부24를 다 받지 못했습니다: {len(items)} / {total}건")
+        return False
+
     OUT_PATH.parent.mkdir(exist_ok=True)
-    payload = {"collected_at": datetime.now().isoformat(timespec="seconds"),
+    payload = {"collected_at": datetime.now(KST).isoformat(timespec="seconds"),
                "source": "행정안전부_대한민국 공공서비스(혜택) 정보", "items": items}
     tmp = OUT_PATH.with_suffix(".tmp")
     tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
@@ -168,8 +179,9 @@ def run(key: str, log=print, progress=None) -> bool:
     log(f"저장 완료: {len(items)}건 → {OUT_PATH.name} ({OUT_PATH.stat().st_size / 1_000_000:.1f}MB)")
 
     # 복지로 API (실패해도 위 결과는 유지한다)
+    bok = []
     try:
-        bok = collect_bokjiro(key, log, progress)
+        bok = collect_bokjiro(key, log, progress, strict)
         if bok:
             tmp = BOKJIRO_PATH.with_suffix(".tmp")
             tmp.write_text(json.dumps({"collected_at": payload["collected_at"], "source": "한국사회보장정보원_복지서비스(복지로)",
@@ -178,20 +190,23 @@ def run(key: str, log=print, progress=None) -> bool:
             log(f"저장 완료: {len(bok)}건 → {BOKJIRO_PATH.name}")
     except RuntimeError as e:
         log(f"복지로 수집은 건너뜀: {e}")
-    return True
+    return bool(bok) or not strict
 
 
-def main() -> int:
-    key = os.getenv("DATA_GO_KR_KEY")
+def main(argv: list[str]) -> int:
+    key = os.getenv("DATA_GO_KR_KEY", "").strip()
     if not key:
         print("DATA_GO_KR_KEY가 .env에 없습니다. 공공데이터포털 인증키를 설정하세요.")
         return 1
     try:
-        return 0 if run(key) else 1
+        return 0 if run(key, strict="--strict" in argv) else 1
     except RuntimeError as e:
         print(e)
+        return 1
+    except Exception as e:                    # 요청 주소에 든 키가 오류 문구로 나오지 않게 종류만 알린다
+        print(f"수집 실패: {type(e).__name__}")
         return 1
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))
