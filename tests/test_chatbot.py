@@ -156,6 +156,13 @@ class TurnTests(TurnBase):
         self.assertIsNone(r["state"]["age"])
         self.assertTrue(any("부모님" in n for n in r["notices"]))
 
+    def test_says_conditions_were_cleared_only_when_some_were(self):
+        mother = understood(topic="월세", target={"value": "parent", "quote": "어머니"})
+        for before, cleared in (({}, False), ({"region": ["경기도", "부천시"]}, False), ({"age": [28, 28]}, True), ({"status": {"job_seeking": True}}, True)):
+            with self.subTest(before):
+                r = self.turn({"message": "어머니 월세가 걱정돼요", "state": state(topic="취업", **before)}, mother, picked(1))
+                self.assertEqual((r["state"]["target"], any("비웠어요" in n for n in r["notices"])), ("parent", cleared))
+
     def test_rewritten_words_are_announced(self):
         r = self.turn({"message": "방값이 비싸요"}, understood(topic="방값", terms=["월세"]), picked(1))
         self.assertTrue(any("월세" in n for n in r["notices"]))

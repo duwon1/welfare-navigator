@@ -137,7 +137,8 @@ def _listen(index, chat, message: str, before: dict, asked: str | None, shown: b
     if update.intent != "search":
         return state, update.intent, update.tokens, []
     if state["target"] != before["target"]:
-        notices.append(f"이제 {conditions.TARGETS[state['target']]}의 혜택을 찾아요. 나이와 하는 일 같은 조건은 비웠어요.")
+        cleared = before["age"] or before["status"] or before["income"]
+        notices.append(f"이제 {conditions.TARGETS[state['target']]}의 혜택을 찾아요." + (" 나이와 하는 일 같은 조건은 비웠어요." if cleared else ""))
     words, old = (list(dict.fromkeys(s["terms"] + s["names"])) for s in (state, before))
     if words and words != old:
         notices.append(", ".join(f"‘{w}’" for w in words) + " 같은 말로도 찾아봤어요.")
