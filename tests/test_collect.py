@@ -21,12 +21,21 @@ class StrictCollectTests(unittest.TestCase):
         self.gov_path = Path(folder.name) / "gov24.json"
         self.bok_path = Path(folder.name) / "bokjiro.json"
 
-    def run_collect(self, strict, rows=1000, bokjiro=None):
+    def run_collect(self, strict, rows=1000, bokjiro=None, conditions=1000):
         page = {"totalCount": 1000, "data": [{"서비스ID": str(i), "서비스명": f"혜택{i}"} for i in range(rows)]}
+        cond = {"totalCount": conditions, "data": [{"서비스ID": str(i), "JA0110": 19, "JA0111": 34, "JA0327": "Y", "JA0326": None}
+                                                  for i in range(conditions)]}
+
+        def fetch(key, page_no, url=collect.BASE_URL):
+            if url == collect.CONDITIONS_URL:
+                if isinstance(conditions, int) and conditions == 0:
+                    raise RuntimeError("조건 실패")
+                return cond
+            return page
         bokjiro = {"return_value": [{"name": "복지로 혜택"}]} if bokjiro is None else bokjiro
         with mock.patch.object(collect, "OUT_PATH", self.gov_path), \
              mock.patch.object(collect, "BOKJIRO_PATH", self.bok_path), \
-             mock.patch.object(collect, "fetch_page", return_value=page), \
+             mock.patch.object(collect, "fetch_page", side_effect=fetch), \
              mock.patch.object(collect, "collect_bokjiro", **bokjiro):
             return collect.run("key", lambda m: None, strict=strict)
 
@@ -46,6 +55,31 @@ class StrictCollectTests(unittest.TestCase):
         self.assertTrue(self.run_collect(True))
         self.assertEqual(len(json.loads(self.gov_path.read_text(encoding="utf-8"))["items"]), 1000)
         self.assertTrue(self.bok_path.exists())
+
+    def saved(self):
+        return json.loads(self.gov_path.read_text(encoding="utf-8"))["items"]
+
+    def test_conditions_are_joined_by_service_id(self):
+        self.assertTrue(self.run_collect(True))
+        self.assertEqual(self.saved()[0]["cond"], {"age": [19, 34], "flags": ["JA0327"]})
+
+    def test_strict_fails_when_conditions_are_short(self):
+        self.assertFalse(self.run_collect(True, conditions=899))
+        self.assertFalse(self.run_collect(True, conditions=0))
+
+    def test_default_keeps_benefits_without_conditions(self):
+        self.assertTrue(self.run_collect(False, conditions=0))
+        self.assertIsNone(self.saved()[0]["cond"])
+
+    def test_parse_conditions(self):
+        for row, expected in (
+            ({"JA0110": None, "JA0111": None, "JA0327": "Y"}, {"age": None, "flags": ["JA0327"]}),
+            ({"JA0110": 65, "JA0111": None}, {"age": [65, 120], "flags": []}),
+            ({"JA0110": 0, "JA0111": 0}, {"age": None, "flags": []}),
+            ({"JA0110": "19", "JA0111": "34", "JA0101": "N", "서비스명": "Y"}, {"age": [19, 34], "flags": []}),
+        ):
+            with self.subTest(row=row):
+                self.assertEqual(collect.parse_conditions(row), expected)
 
     def test_strict_flag_sets_exit_code(self):
         with mock.patch.dict(collect.os.environ, {"DATA_GO_KR_KEY": "k"}), \
