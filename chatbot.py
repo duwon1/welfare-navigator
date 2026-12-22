@@ -148,9 +148,9 @@ def _was_answered(field: str, before: dict, after: dict) -> bool:
     return any(before[key] != after[key] for key in keys)
 
 
-def _listen(index, chat, message: str, before: dict, asked: str | None) -> tuple[dict, str, int, list[str]]:
+def _listen(index, chat, message: str, before: dict, asked: str | None, shown: bool) -> tuple[dict, str, int, list[str]]:
     """메시지를 읽어 (새 상태, 종류, 토큰, 알릴 말)을 돌려준다."""
-    update = understand.parse(index, message, before, asked, chat)
+    update = understand.parse(index, message, before, asked, chat, shown)
     state, notices = update.state, []
     if update.intent != "search":
         return state, update.intent, update.tokens, []
@@ -189,7 +189,7 @@ def turn(data: dict, use_ai: bool = True) -> dict:
     chat, tokens, intent = _ai_caller(), 0, "search"
     if message:
         try:
-            state, intent, tokens, notices = _listen(index, chat, message, state, asked)
+            state, intent, tokens, notices = _listen(index, chat, message, state, asked, bool(shown))
             result.update(state=state, tokens=tokens, notices=notices)
             if intent == "unclear":
                 return {**result, "answer": SAY_AGAIN, "mode": "unavailable"}

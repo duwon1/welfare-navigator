@@ -29,10 +29,12 @@ def _gemini_models() -> list[str]:
     return list(dict.fromkeys([primary, fallback]))
 
 
-def _call_groq(api_key: str, model: str, messages: list[dict], max_tokens: int) -> tuple[str, int]:
+def _call_groq(api_key: str, model: str, messages: list[dict], max_tokens: int, schema: dict | None) -> tuple[str, int]:
     from groq import Groq  # 키가 없는 환경에서도 앱이 뜨도록 필요할 때 불러온다
 
     extra = {"reasoning_effort": "low"} if "gpt-oss" in model else {}  # 추론 토큰 절약
+    if schema:                                                         # 정해진 칸을 모두 채운 JSON만 나오게 강제한다
+        extra["response_format"] = {"type": "json_schema", "json_schema": {"name": "reply", "strict": True, "schema": schema}}
     resp = Groq(api_key=api_key).chat.completions.create(
         model=model, messages=messages, max_tokens=max_tokens, temperature=0.2, **extra)
     text = resp.choices[0].message.content
@@ -41,13 +43,15 @@ def _call_groq(api_key: str, model: str, messages: list[dict], max_tokens: int) 
     return text, (resp.usage.total_tokens if resp.usage else 0)
 
 
-def _call_gemini(api_key: str, model: str, messages: list[dict], max_tokens: int) -> tuple[str, int]:
+def _call_gemini(api_key: str, model: str, messages: list[dict], max_tokens: int, schema: dict | None) -> tuple[str, int]:
     system = "\n\n".join(m["content"] for m in messages if m["role"] == "system")
     contents = [{"role": "model" if m["role"] == "assistant" else "user", "parts": [{"text": m["content"]}]}
                 for m in messages if m["role"] != "system"]
     config = {"maxOutputTokens": max_tokens, "temperature": 0.2}
     if "flash" in model:
         config["thinkingConfig"] = {"thinkingBudget": 0}   # 생각 토큰 절약
+    if schema:
+        config["responseMimeType"] = "application/json"
     body = {"contents": contents, "generationConfig": config}
     if system:
         body["systemInstruction"] = {"parts": [{"text": system}]}
@@ -63,10 +67,10 @@ def _call_gemini(api_key: str, model: str, messages: list[dict], max_tokens: int
     return text, int(data.get("usageMetadata", {}).get("totalTokenCount", 0))
 
 
-def chat(messages: list[dict], max_tokens: int = MAX_OUTPUT_TOKENS) -> tuple[str, int, str]:
-    """(답변, 사용 토큰, 사용 모델)을 반환한다."""
+def chat(messages: list[dict], max_tokens: int = MAX_OUTPUT_TOKENS, schema: dict | None = None) -> tuple[str, int, str]:
+    """(답변, 사용 토큰, 사용 모델)을 반환한다. schema를 주면 그 모양의 JSON을 받고, 더 정확한 큰 모델을 먼저 쓴다."""
     groq, gemini = (os.getenv(name, "").strip() for name in ("GROQ_API_KEY", "GEMINI_API_KEY"))
-    attempts = [(_call_groq, groq, m, f"groq:{m}") for m in _groq_models() if groq]
+    attempts = [(_call_groq, groq, m, f"groq:{m}") for m in _groq_models()[::-1 if schema else 1] if groq]
     attempts += [(_call_gemini, gemini, m, f"gemini:{m}") for m in _gemini_models() if gemini]
     if not attempts:
         raise LLMUnavailable("Groq 또는 Gemini API 키가 없습니다.")
@@ -74,7 +78,7 @@ def chat(messages: list[dict], max_tokens: int = MAX_OUTPUT_TOKENS) -> tuple[str
     last_error = None
     for fn, key, model, label in attempts:
         try:
-            text, tokens = fn(key, model, messages, max_tokens)
+            text, tokens = fn(key, model, messages, max_tokens, schema)
             return text, tokens, label
         except Exception as e:  # 한도 초과(429), 잘못된 키, 모델 오류 모두 다음 후보로
             last_error = e

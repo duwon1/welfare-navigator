@@ -235,6 +235,14 @@ class LLMTests(unittest.TestCase):
             with self.subTest(groq=groq):
                 self.assertTrue(self.ask(groq, "b")[2].startswith("gemini:"))
 
+    def test_schema_uses_the_larger_model_first(self):
+        used = []
+        call = {"side_effect": lambda key, model, messages, max_tokens, schema: used.append((model, schema)) or ("{}", 1)}
+        with mock.patch.dict("os.environ", {"GROQ_API_KEY": "a", "GEMINI_API_KEY": ""}), mock.patch.object(llm, "_call_groq", **call):
+            llm.chat([{"role": "user", "content": "hi"}])
+            llm.chat([{"role": "user", "content": "hi"}], schema={"type": "object"})
+        self.assertEqual(used, [("openai/gpt-oss-20b", None), ("openai/gpt-oss-120b", {"type": "object"})])
+
     def test_error_message_never_contains_key(self):
         with self.assertRaises(llm.LLMUnavailable) as ctx:
             self.ask("SECRETKEY", groq_call={"side_effect": RuntimeError("bad SECRETKEY")})

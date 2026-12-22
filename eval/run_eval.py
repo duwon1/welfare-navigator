@@ -1,6 +1,8 @@
 """실제 AI로 평가 문제를 풀고 결과를 results.json 에 저장한다. 채점은 score.py 가 한다.
 
-실행: python eval/run_eval.py <이전 버전 폴더>     (필요: GROQ_API_KEY 또는 GEMINI_API_KEY, data/ 의 혜택 자료)
+실행: python eval/run_eval.py <이전 버전 폴더>
+      python eval/run_eval.py --dev      (고칠 때 쓰는 연습용 문장 dev.json 만)
+(필요: GROQ_API_KEY 또는 GEMINI_API_KEY, data/ 의 혜택 자료)
 이전 버전 폴더는 커밋 a835e3d 를 꺼낸 곳으로, 같은 혜택 자료를 data/ 에 넣어 둔다.
 """
 import json
@@ -39,9 +41,9 @@ def patient_chat(messages, **kwargs):
 
 
 # ---------- 말에서 조건 뽑기 ----------
-def run_extraction() -> list[dict]:
+def run_extraction(name: str = "extraction.json") -> list[dict]:
     rows = []
-    for case in json.loads((HERE / "extraction.json").read_text(encoding="utf-8")):
+    for case in json.loads((HERE / name).read_text(encoding="utf-8")):
         before = conditions.clean_state(case["before"])
         try:
             update = understand.parse(chatbot._gov, case["message"], before, case["asked"], patient_chat)
@@ -53,8 +55,10 @@ def run_extraction() -> list[dict]:
 
 
 # ---------- 대화 시나리오 ----------
-def reply_to(field: str, facts: dict) -> str | None:
+def reply_to(field: str, facts: dict, need: str) -> str | None:
     """봇의 질문에 미리 적어 둔 사실로 답한다. 적어 둔 사실이 없으면 None(건너뛰기)."""
+    if field == "topic":
+        return need
     if field == "age" and facts["age"]:
         return f"{facts['age'][0]}살이요"
     if field == "region" and facts["region"]:
@@ -80,7 +84,7 @@ def run_new(scenario: dict) -> dict:
             if not r["question"]:
                 break
             field, state = r["question"]["field"], r["state"]
-            answer = reply_to(field, scenario["facts"])
+            answer = reply_to(field, scenario["facts"], scenario["first"])
             talk.append(f"[{field}] {answer or '건너뛰기'}")
             r = (chatbot.turn({"message": answer, "state": state, "asked": field}) if answer
                  else chatbot.turn({"state": {**state, "skipped": [*state["skipped"], field]}}))
@@ -110,6 +114,14 @@ print(json.dumps(out))
 
 def main() -> None:
     llm.chat, limits.DEFAULT_DAILY_LIMIT = patient_chat, 10_000
+    if sys.argv[1] == "--dev":                       # 고치는 동안에는 연습용 문장만 푼다
+        rows = {r["id"]: r for r in run_extraction("dev.json")}
+        for case in json.loads((HERE / "dev.json").read_text(encoding="utf-8")):
+            r = rows[case["id"]]
+            right = r["got"] == case["expected"] and bool(r["topic"]) == case["has_topic"]
+            print("O" if right else "X", case["message"], "" if right else json.dumps([r, case["expected"]], ensure_ascii=False), r.get("topic"), r.get("terms"))
+        print(models)
+        return
     scenarios = json.loads((HERE / "scenarios.json").read_text(encoding="utf-8"))
     old = subprocess.run([sys.executable, "-c", OLD, sys.argv[1], str(HERE / "scenarios.json")], capture_output=True, text=True, check=True, cwd=sys.argv[1])
     results = {"data_date": chatbot._gov.collected_at[:10], "extraction": run_extraction(), "new": [run_new(s) for s in scenarios],

@@ -1,0 +1,559 @@
+[
+ {
+  "id": "D01",
+  "message": "대구 사는 52살인데 보청기 값이 부담스러워요",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "me",
+   "region": [
+    "대구광역시",
+    ""
+   ],
+   "age": [
+    52,
+    52
+   ],
+   "status": {},
+   "income": null
+  },
+  "has_topic": true
+ },
+ {
+  "id": "D02",
+  "message": "요양보호사 일자리를 찾고 있는 50대입니다",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "me",
+   "region": null,
+   "age": [
+    50,
+    59
+   ],
+   "status": {
+    "job_seeking": true
+   },
+   "income": null
+  },
+  "has_topic": true
+ },
+ {
+  "id": "D03",
+  "message": "전주에서 미용실 해요. 임대료가 밀렸어요",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "me",
+   "region": [
+    "전북특별자치도",
+    "전주시"
+   ],
+   "age": null,
+   "status": {
+    "business": true
+   },
+   "income": null
+  },
+  "has_topic": true
+ },
+ {
+  "id": "D04",
+  "message": "둘째 임신 중이라 산후도우미가 필요해요",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {
+    "pregnant": true
+   },
+   "income": null
+  },
+  "has_topic": true
+ },
+ {
+  "id": "D05",
+  "message": "장모님이 78세이신데 틀니를 하셔야 해요",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "parent",
+   "region": null,
+   "age": [
+    78,
+    78
+   ],
+   "status": {},
+   "income": null
+  },
+  "has_topic": true
+ },
+ {
+  "id": "D06",
+  "message": "동생이 대학교 다니는데 기숙사비 지원 있을까요",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "family",
+   "region": null,
+   "age": null,
+   "status": {
+    "college": true
+   },
+   "income": null
+  },
+  "has_topic": true
+ },
+ {
+  "id": "D07",
+  "message": "보훈대상자예요. 건강검진 지원이 궁금해요",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {
+    "veteran": true
+   },
+   "income": null
+  },
+  "has_topic": true
+ },
+ {
+  "id": "D08",
+  "message": "저는 33살이고 남편은 41살인데 남편이 창업을 준비해요. 남편 거 찾아주세요",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "spouse",
+   "region": null,
+   "age": [
+    41,
+    41
+   ],
+   "status": {
+    "pre_founder": true
+   },
+   "income": null
+  },
+  "has_topic": true
+ },
+ {
+  "id": "D09",
+  "message": "친구는 무주택이라던데 저는 집이 있어요. 집수리 지원 있나요",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {
+    "no_house": false
+   },
+   "income": null
+  },
+  "has_topic": true
+ },
+ {
+  "id": "D10",
+  "message": "다문화가정인데 아이 한글 교육이 필요해요",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {
+    "multicultural": true
+   },
+   "income": null
+  },
+  "has_topic": true
+ },
+ {
+  "id": "D11",
+  "message": "이사 비용을 도와주는 제도가 있나요?",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "has_topic": true
+ },
+ {
+  "id": "D12",
+  "message": "경로우대는 몇 살부터예요?",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "has_topic": true
+ },
+ {
+  "id": "D13",
+  "message": "고마워요",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "has_topic": false
+ },
+ {
+  "id": "D14",
+  "message": "이가 아파서 치과에 가야 하는데 돈이 없어요",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "has_topic": true
+ },
+ {
+  "id": "D15",
+  "message": "저희 집은 애가 넷이에요",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {
+    "many_children": true
+   },
+   "income": null
+  },
+  "has_topic": false
+ },
+ {
+  "id": "D16",
+  "message": "창원으로 전입했어요",
+  "before": {
+   "target": "me",
+   "region": [
+    "울산광역시",
+    ""
+   ],
+   "age": [
+    60,
+    60
+   ],
+   "status": {},
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "me",
+   "region": [
+    "경상남도",
+    "창원시"
+   ],
+   "age": [
+    60,
+    60
+   ],
+   "status": {},
+   "income": null
+  },
+  "has_topic": false
+ },
+ {
+  "id": "D17",
+  "message": "47",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": "age",
+  "expected": {
+   "target": "me",
+   "region": null,
+   "age": [
+    47,
+    47
+   ],
+   "status": {},
+   "income": null
+  },
+  "has_topic": false
+ },
+ {
+  "id": "D18",
+  "message": "응 혼자야",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": "single_household",
+  "expected": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {
+    "single_household": true
+   },
+   "income": null
+  },
+  "has_topic": false
+ },
+ {
+  "id": "D19",
+  "message": "아니 자가 있어",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": "no_house",
+  "expected": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {
+    "no_house": false
+   },
+   "income": null
+  },
+  "has_topic": false
+ },
+ {
+  "id": "D20",
+  "message": "식당 하나 하고 있어요",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": "work",
+  "expected": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {
+    "business": true
+   },
+   "income": null
+  },
+  "has_topic": false
+ },
+ {
+  "id": "D21",
+  "message": "제주도요",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "asked": "region",
+  "expected": {
+   "target": "me",
+   "region": [
+    "제주특별자치도",
+    ""
+   ],
+   "age": null,
+   "status": {},
+   "income": null
+  },
+  "has_topic": false
+ },
+ {
+  "id": "D22",
+  "message": "회사 그만뒀어요. 일 구하는 중이에요",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {
+    "employee": true
+   },
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "me",
+   "region": null,
+   "age": null,
+   "status": {
+    "job_seeking": true,
+    "employee": false
+   },
+   "income": null
+  },
+  "has_topic": true
+ },
+ {
+  "id": "D23",
+  "message": "지역은 지워줘",
+  "before": {
+   "target": "me",
+   "region": null,
+   "age": [
+    33,
+    33
+   ],
+   "status": {},
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "me",
+   "region": null,
+   "age": [
+    33,
+    33
+   ],
+   "status": {},
+   "income": null
+  },
+  "has_topic": false
+ },
+ {
+  "id": "D24",
+  "message": "63세 아니라 65세예요",
+  "before": {
+   "target": "parent",
+   "region": null,
+   "age": [
+    63,
+    63
+   ],
+   "status": {},
+   "income": null
+  },
+  "asked": null,
+  "expected": {
+   "target": "parent",
+   "region": null,
+   "age": [
+    65,
+    65
+   ],
+   "status": {},
+   "income": null
+  },
+  "has_topic": false
+ }
+]

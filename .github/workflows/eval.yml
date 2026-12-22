@@ -1,10 +1,10 @@
-# 실제 AI로 이전 버전과 새 버전을 비교한다. 확인이 끝나면 직접 실행할 때만 돌게 둔다.
+# 직접 실행하면 실제 AI로 이전 버전과 새 버전을 비교하고, 알아듣기 코드를 올리면 연습용 문장만 확인한다.
 name: 평가
 on:
   workflow_dispatch:
   push:
     branches: [feat/guided-chat]
-    paths: ["eval/run_eval.py", ".github/workflows/eval.yml"]
+    paths: ["understand.py", "eval/dev.json"]
 permissions:
   contents: read
 concurrency: eval
@@ -27,6 +27,8 @@ jobs:
         env:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-        run: .venv/bin/python eval/run_eval.py "$(realpath ../old)"
+        run: |
+          if [ "${{ github.event_name }}" = push ]; then .venv/bin/python eval/run_eval.py --dev; else .venv/bin/python eval/run_eval.py "$(realpath ../old)"; fi
       - name: 결과 출력
+        if: github.event_name != 'push'
         run: .venv/bin/python -c "import json;print('RESULT'+json.dumps(json.load(open('eval/results.json',encoding='utf-8'))))"

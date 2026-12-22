@@ -26,15 +26,18 @@ def fact(field, value, quote):
 
 
 class ParseTests(unittest.TestCase):
-    def parse(self, message, reply, before=None, asked=None):
-        self.sent = []
+    def parse(self, message, reply, before=None, asked=None, shown=False):
+        self.sent, self.options = [], {}
+        if isinstance(reply, dict):                       # set=[...] 은 조건 이름을 칸으로 옮긴 답이 된다
+            reply = {**reply, **{f["field"]: {k: f[k] for k in ("value", "quote") if k in f} for f in reply.pop("set", []) if isinstance(f, dict)}}
 
         def chat(messages, **kwargs):
             self.sent.append(messages)
+            self.options = kwargs
             if isinstance(reply, Exception):
                 raise reply
             return (reply if isinstance(reply, str) else json.dumps(reply, ensure_ascii=False)), 70, "fake"
-        return understand.parse(INDEX, message, before or state(), asked, chat)
+        return understand.parse(INDEX, message, before or state(), asked, chat, shown)
 
     def test_conditions_are_read(self):
         update = self.parse("부천 사는 28살인데 월세가 부담돼요", {
@@ -47,7 +50,7 @@ class ParseTests(unittest.TestCase):
         update = self.parse("월세가 부담돼요", {"set": [fact("no_house", True, "집이 없어요"), fact("age", [28, 28], ""),
                                                   {"field": "job_seeking", "value": True}], "topic": "월세"})
         self.assertEqual(update.state, state(topic="월세"))
-        self.assertEqual(update.dropped, ["no_house", "age", "job_seeking"])
+        self.assertCountEqual(update.dropped, ["no_house", "age", "job_seeking"])
 
     def test_unknown_field_or_value_is_dropped(self):
         update = self.parse("28살 화성 살아요", {"set": [fact("hack", True, "28살"), fact("age", [28, 999], "28살"),
@@ -90,11 +93,30 @@ class ParseTests(unittest.TestCase):
         kept = self.parse("28살이요", {"set": [fact("age", [28, 28], "28살")], "topic": None, "terms": ["엉뚱"]}, state(topic="월세", terms=["전세"]))
         self.assertEqual((kept.state["topic"], kept.state["terms"]), ("월세", ["전세"]))
 
-    def test_other_and_detail_do_not_change_the_state(self):
+    def test_detail_question_about_shown_cards_changes_nothing(self):
         before = state(age=[28, 28], topic="월세")
-        for intent in ("other", "detail"):
-            update = self.parse("그건 어디서 신청해?", {"intent": intent, "topic": "신청", "set": [fact("employee", True, "신청")]}, before)
-            self.assertEqual((update.state, update.intent), (before, intent))
+        update = self.parse("그건 어디서 신청해?", {"intent": "detail", "topic": "신청", "set": [fact("employee", True, "신청")]}, before, shown=True)
+        self.assertEqual((update.state, update.intent), (before, "detail"))
+
+    def test_detail_without_cards_is_a_search(self):
+        update = self.parse("국가유공자인데 틀니 지원이 궁금해요", {"intent": "detail", "topic": "틀니", "set": [fact("veteran", True, "국가유공자")]})
+        self.assertEqual((update.intent, update.state), ("search", state(topic="틀니", status={"veteran": True})))
+
+    def test_other_counts_only_when_nothing_was_said(self):
+        self.assertEqual(self.parse("안녕하세요", {"intent": "other"}).intent, "other")
+        update = self.parse("아니요", {"intent": "other", "set": [fact("no_house", False, "아니요")]}, asked="no_house")
+        self.assertEqual((update.intent, update.state["status"]), ("search", {"no_house": False}))
+
+    def test_answer_to_the_question_needs_no_quote(self):
+        self.assertEqual(self.parse("28", {"set": [fact("age", {"low": 28, "high": 28}, "28살")]}, asked="age").state["age"], [28, 28])
+        self.assertEqual(self.parse("28", {"set": [fact("employee", True, "회사원")]}, asked="age").state["status"], {})
+
+    def test_every_condition_has_a_slot_in_the_schema(self):
+        self.parse("안녕", {"intent": "other"})
+        schema = self.options["schema"]
+        self.assertTrue(set(conditions.STATUS) | {"target", "region", "age", "income", "topic", "terms", "remove", "intent"} <= set(schema["properties"]))
+        self.assertEqual(set(schema["required"]), set(schema["properties"]))
+        self.assertIs(schema["additionalProperties"], False)
 
     def test_broken_reply_changes_nothing(self):
         before = state(topic="월세")
@@ -108,7 +130,7 @@ class ParseTests(unittest.TestCase):
             self.parse("부천 28살", llm.LLMUnavailable("한도"))
 
     def test_reply_wrapped_in_text_is_read(self):
-        self.assertEqual(self.parse("28살", '```json\n{"set":[{"field":"age","value":[28,28],"quote":"28살"}]}\n```').state["age"], [28, 28])
+        self.assertEqual(self.parse("28살", '```json\n{"age":{"value":[28,28],"quote":"28살"}}\n```').state["age"], [28, 28])
 
 
 if __name__ == "__main__":
