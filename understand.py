@@ -15,6 +15,7 @@ PROMPT = """너는 복지 혜택 챗봇에서 사용자의 말을 조건으로 �
 먼저 무엇을 도와 달라는 말인지 적는다.
 - topic: 이번 말에서 필요로 하는 도움, 묻는 제도, 겪는 어려움을 짧은 명사로 ("보청기 값이 비싸요" → "보청기 구입비", "문화누리카드가 뭐예요?" → "문화누리카드"). 나이·지역 같은 조건만 말했거나 직전 질문에 짧게 답했거나 인사일 때만 "없음"
 - terms: topic을 공공기관이 쓰는 말로 바꾼 낱말 최대 3개. topic이 "없음"이면 빈 목록
+- names: 그 필요를 덜어 줄 수 있는, 실제로 있는 제도나 공공기관 지원의 이름 최대 5개. 사용자가 쓴 말과 글자가 달라도 같은 필요를 다루면 쓴다 ("장례 치를 돈이 없어요" → "장제급여", "사망일시금"). 지역 이름이나 "지원", "혜택"처럼 뜻이 넓은 말만 쓰지 않고, 이름이 확실하지 않으면 쓰지 않는다. topic이 "없음"이면 빈 목록
 
 그다음 조건을 적는다. 각 조건 칸에는 이번 말에서 새로 알게 되거나 바뀐 사실만 {"value": 값, "quote": 근거}로 넣고, 없으면 null을 넣는다. quote는 이번 말에 있는 글자를 그대로 옮긴다. 칸마다 이번 말에 해당하는 내용이 있는지 하나씩 확인한다.
 
@@ -71,6 +72,7 @@ SITUATION_TOPICS = {"job_seeking": "취업", "pregnant": "임신", "newborn": "�
 SCHEMA = _object({
     "topic": {"type": "string"},
     "terms": {"type": "array", "items": {"type": "string"}},
+    "names": {"type": "array", "items": {"type": "string"}},
     "target": _fact({"type": "string", "enum": list(conditions.TARGETS)}),
     **{name: _fact(value) for name, value in FACTS.items()},
     "remove": {"type": "array", "items": {"type": "string", "enum": list(FACTS)}},
@@ -119,7 +121,8 @@ def _with_fact(index, state: dict, name: str, value) -> dict | None:
 
 def _change_target(state: dict, target: str) -> dict:
     """대상을 바꾸면 지역과 찾는 내용만 남긴다."""
-    return conditions.clean_state({"target": target, "region": state["region"], "topic": state["topic"], "terms": state["terms"]})
+    return conditions.clean_state({"target": target, "region": state["region"], "topic": state["topic"],
+                                   "terms": state["terms"], "names": state["names"]})
 
 
 def without(state: dict, name: str) -> dict:
@@ -179,7 +182,7 @@ def parse(index, message: str, state: dict, asked: str | None, chat, shown: bool
             new = changed
     topic = reply.get("topic")
     if isinstance(topic, str) and topic.strip(" .") not in ("", "없음"):
-        new = {**new, "topic": topic, "terms": _list(reply.get("terms"))}
+        new = {**new, "topic": topic, "terms": _list(reply.get("terms")), "names": _list(reply.get("names"))}
     elif not new["topic"]:
         found = [topic for name, topic in SITUATION_TOPICS.items() if new["status"].get(name)]
         new = {**new, "topic": found[0] if found else ""}

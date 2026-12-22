@@ -93,6 +93,13 @@ class ParseTests(unittest.TestCase):
         kept = self.parse("28살이요", {"set": [fact("age", [28, 28], "28살")], "topic": None, "terms": ["엉뚱"]}, state(topic="월세", terms=["전세"]))
         self.assertEqual((kept.state["topic"], kept.state["terms"]), ("월세", ["전세"]))
 
+    def test_scheme_names_follow_the_topic(self):
+        new = self.parse("장례 치를 돈이 없어요", {"topic": "장례비", "terms": [], "names": ["장제급여"]}).state
+        self.assertEqual(new["names"], ["장제급여"])
+        kept = self.parse("저는 40살이에요", {"topic": "없음", "names": ["엉뚱한 제도"]}, before=new).state
+        self.assertEqual(kept["names"], ["장제급여"])
+        self.assertEqual(self.parse("어머니 거요", {"target": {"value": "parent", "quote": "어머니"}}, before=new).state["names"], ["장제급여"])
+
     def test_detail_question_about_shown_cards_changes_nothing(self):
         before = state(age=[28, 28], topic="월세")
         update = self.parse("그건 어디서 신청해?", {"intent": "detail", "topic": "신청", "set": [fact("employee", True, "신청")]}, before, shown=True)

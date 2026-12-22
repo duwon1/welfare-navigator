@@ -125,6 +125,14 @@ class TurnTests(TurnBase):
         self.assertTrue(any("월세" in n for n in r["notices"]))
         self.assertGreater(r["total"], 0)
 
+    def test_scheme_names_are_announced(self):
+        r = self.turn({"message": "방값이 비싸요"}, understood(topic="방값", terms=["월세"], names=["월세", "월세 지원"]), ("찾았어요.", 5, "m"))
+        self.assertIn("‘월세’, ‘월세 지원’ 같은 말로도 찾아봤어요.", r["notices"])
+
+    def test_choosing_another_topic_clears_old_scheme_names(self):
+        for option in chatbot.questions.OPTIONS["topic"]:
+            self.assertEqual(option["set"]["names"], [])
+
     def test_greeting_asks_what_to_find(self):
         r = self.turn({"message": "안녕하세요"}, understood(intent="other"))
         self.assertEqual((r["hits"], r["question"]["field"], self.ai.call_count), ([], "topic", 1))

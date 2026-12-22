@@ -3,7 +3,7 @@
 const $ = id => document.getElementById(id);
 const CONFIG = JSON.parse($('config').textContent);      // 대상, 지역, 조건 이름 (서버가 넣어 준다)
 const messagesEl = $('messages'), input = $('input'), sendBtn = $('send'), statusEl = $('status'), demoNote = $('demoNote');
-const EMPTY = { target: 'me', region: null, age: null, status: {}, income: null, topic: '', terms: [], skipped: [], asked: 0 };
+const EMPTY = { target: 'me', region: null, age: null, status: {}, income: null, topic: '', terms: [], names: [], skipped: [], asked: 0 };
 const INCOME = ['50% 이하', '51~75%', '76~100%', '101~200%', '200% 초과'];
 const MODE_LABEL = { ai: 'AI 답변', cache: '저장된 답변' };
 const ERROR_TEXT = '문제가 생겼어요. 잠시 후 다시 시도해 주세요.';
@@ -62,7 +62,7 @@ function drawBar() {
 }
 $('target').addEventListener('change', e => {
   const target = e.target.value;
-  ask({ state: { ...EMPTY, target, region: state.region, topic: state.topic, terms: state.terms } }, `${CONFIG.targets[target]}의 혜택 찾기`);
+  ask({ state: { ...EMPTY, target, region: state.region, topic: state.topic, terms: state.terms, names: state.names } }, `${CONFIG.targets[target]}의 혜택 찾기`);
 });
 $('restart').addEventListener('click', () => {
   if (busy) return;

@@ -5,7 +5,7 @@ import conditions
 
 MIN_SCORE, MIN_COVERAGE = 8.0, 0.5       # 이보다 낮으면 우연히 글자만 겹친 것으로 보고 버린다
 FULL_COVERAGE = 0.99                     # '월세'처럼 짧은 말은 점수가 낮아도 모두 맞으면 인정한다
-TERM_WEIGHT = 0.5                        # AI가 바꿔 준 말은 사용자가 한 말의 절반만 믿는다
+TERM_WEIGHT = 0.5                        # AI가 바꿔 준 말과 떠올린 제도 이름은 사용자가 한 말의 절반만 믿는다
 MATCH_BONUS = {"region": 3.0, "age": 2.0}
 WIDE_AGE, WIDE_AGE_BONUS = 60, 0.5        # 18세 이상처럼 넓은 나이는 콕 집은 대상이 아니다
 STATUS_BONUS = 3.0
@@ -31,7 +31,7 @@ def _bonus(name: str, item: dict) -> float:
 def content_scores(index, state: dict) -> dict[int, float]:
     """찾는 내용과 관련 있는 혜택의 점수. 같은 혜택이 여러 말에 걸리면 가장 높은 점수를 쓴다."""
     best: dict[int, float] = {}
-    for text, weight in [(state["topic"], 1.0)] + [(term, TERM_WEIGHT) for term in state["terms"]]:
+    for text, weight in [(state["topic"], 1.0)] + [(word, TERM_WEIGHT) for word in state["terms"] + state["names"]]:
         for idx, (score, coverage) in index.scores(text).items():
             if coverage >= FULL_COVERAGE or (coverage >= MIN_COVERAGE and score >= MIN_SCORE):
                 best[idx] = max(best.get(idx, 0.0), score * weight)

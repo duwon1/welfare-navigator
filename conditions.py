@@ -43,7 +43,7 @@ ANYONE = {"JA0322", "JA0410"}            # '해당사항없음' = 이 묶음의 
 COMMON = {STATUS[name][0] for name in ("job_seeking", "employee", "college", "single_household", "no_house", "many_children")}
 INCOME_CODES = ["JA0201", "JA0202", "JA0203", "JA0204", "JA0205"]
 QUESTION_FIELDS = {"topic", "region", "age", "work", "birth", "single_household", "no_house", "many_children"}
-MAX_TOPIC, MAX_TERMS, MAX_WORD = 100, 3, 20
+MAX_TOPIC, MAX_TERMS, MAX_NAMES, MAX_WORD = 100, 3, 5, 20
 _BIRTH_RE = re.compile(r"임신|임산부|출산|출생|태어|신생아|육아|보육|영아|아기|산모|난임")
 
 
@@ -71,6 +71,7 @@ def clean_state(raw: object) -> dict:
         "income": raw["income"] if _is_int(raw.get("income"), 1, 5) else None,
         "topic": topic.strip()[:MAX_TOPIC] if isinstance(topic, str) else "",
         "terms": [t[:MAX_WORD] for t in _strings(raw.get("terms"))[:MAX_TERMS]],
+        "names": [n[:MAX_WORD] for n in _strings(raw.get("names"))[:MAX_NAMES]],
         "skipped": [s for s in dict.fromkeys(_strings(raw.get("skipped"))) if s in QUESTION_FIELDS],
         "asked": raw["asked"] if _is_int(raw.get("asked"), 0, 100) else 0,
     }

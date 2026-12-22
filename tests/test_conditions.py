@@ -79,7 +79,7 @@ class RegionTests(unittest.TestCase):
 
 
 class CleanStateTests(unittest.TestCase):
-    EMPTY = {"target": "me", "region": None, "age": None, "status": {}, "income": None, "topic": "", "terms": [],
+    EMPTY = {"target": "me", "region": None, "age": None, "status": {}, "income": None, "topic": "", "terms": [], "names": [],
              "skipped": [], "asked": 0}
 
     def test_garbage_becomes_empty_state(self):
@@ -90,6 +90,12 @@ class CleanStateTests(unittest.TestCase):
             with self.subTest(raw=raw):
                 self.assertEqual(conditions.clean_state(raw), self.EMPTY)
 
+    def test_scheme_names_are_cleaned(self):
+        self.assertEqual(conditions.clean_state({})["names"], [])
+        self.assertEqual(conditions.clean_state({"names": "장제급여"})["names"], [])
+        got = conditions.clean_state({"names": ["가" * 30, 3, " 장제급여 ", "나", "다", "라", "마"]})["names"]
+        self.assertEqual(got, ["가" * 20, "장제급여", "나", "다", "라"])
+
     def test_long_text_is_cut(self):
         cleaned = conditions.clean_state({"topic": "가" * 5000, "terms": ["나" * 500] * 9, "region": ["경기도", "다" * 500]})
         self.assertEqual((len(cleaned["topic"]), len(cleaned["terms"]), len(cleaned["terms"][0])), (100, 3, 20))
@@ -97,7 +103,7 @@ class CleanStateTests(unittest.TestCase):
 
     def test_good_values_are_kept(self):
         good = {"target": "parent", "region": ["경기도", "부천시"], "age": [70, 70], "status": {"no_house": False}, "income": 1,
-                "topic": "의료비", "terms": ["진료비"], "skipped": ["work"], "asked": 2}
+                "topic": "의료비", "terms": ["진료비"], "names": ["의료급여"], "skipped": ["work"], "asked": 2}
         self.assertEqual(conditions.clean_state(good), good)
 
 

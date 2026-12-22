@@ -68,6 +68,11 @@ class RankTests(unittest.TestCase):
         index = gov.GovIndex([item("실업급여 안내"), item("해고 상담 안내"), *FILLER])
         self.assertEqual(names(index, state(topic="해고 상담", terms=["실업급여"])), ["해고 상담 안내", "실업급여 안내"])
 
+    def test_scheme_name_finds_a_benefit_with_different_letters(self):
+        index = gov.GovIndex([item("장제급여"), *FILLER])
+        self.assertEqual(names(index, state(topic="장례비")), [])
+        self.assertEqual(names(index, state(topic="장례비", names=["장제급여"])), ["장제급여"])
+
     def test_regional_institution_is_not_treated_as_national(self):
         index = gov.GovIndex([item("월세 지원 도립", org="경기도의료원", org_type="공공기관", views=200000), item("월세 지원 전국"),
                               local("부천 카드", "경기도 부천시"), *FILLER])

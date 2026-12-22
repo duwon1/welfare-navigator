@@ -156,8 +156,9 @@ def _listen(index, chat, message: str, before: dict, asked: str | None, shown: b
         return state, update.intent, update.tokens, []
     if state["target"] != before["target"]:
         notices.append(f"이제 {conditions.TARGETS[state['target']]}의 혜택을 찾아요. 나이와 하는 일 같은 조건은 비웠어요.")
-    if state["terms"] and state["terms"] != before["terms"]:
-        notices.append(", ".join(f"‘{t}’" for t in state["terms"]) + " 같은 말로도 찾아봤어요.")
+    words, old = (list(dict.fromkeys(s["terms"] + s["names"])) for s in (state, before))
+    if words and words != old:
+        notices.append(", ".join(f"‘{w}’" for w in words) + " 같은 말로도 찾아봤어요.")
     if asked and not _was_answered(asked, before, state):
         state = conditions.clean_state({**state, "skipped": [*state["skipped"], asked], "asked": 0})    # 답하지 않은 질문은 다시 묻지 않는다
     elif not asked:
@@ -204,7 +205,7 @@ def turn(data: dict, use_ai: bool = True) -> dict:
     page, total = ranked[offset:offset + PAGE], len(ranked)
     if searching and not ranked and state["topic"]:
         result["relax"] = _relax(index, state)
-        page = matcher.rank(index, {**state, "topic": "", "terms": []})[offset:offset + PAGE]
+        page = matcher.rank(index, {**state, "topic": "", "terms": [], "names": []})[offset:offset + PAGE]
         result["loose"] = bool(page)
 
     question = None if offset else questions.choose(index, state)
