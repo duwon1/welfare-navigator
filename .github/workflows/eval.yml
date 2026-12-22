@@ -1,15 +1,15 @@
-# 실제 AI로 이전 버전과 새 버전을 비교한다. 브랜치에 올릴 때는 연습용 문장만 풀고, 커밋 제목에 [평가], [평가 대화], [평가 말]이 있으면 전체나 그 부분을 푼다.
+# 실제 AI로 세 버전을 비교한다. 커밋 제목에 [평가]가 있을 때만 돈다. [평가 대화], [평가 말]은 그 부분만, [평가 연습]은 연습용 문장만 푼다.
 name: 평가
 on:
   workflow_dispatch:
   push:
     branches: [feat/guided-chat]
-    paths: ["understand.py", "llm.py", "eval/dev.json", "eval/scenarios2.json", "eval/run_eval.py"]
 permissions:
   contents: read
 concurrency: eval
 jobs:
   eval:
+    if: github.event_name != 'push' || contains(github.event.head_commit.message, '[평가')
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -31,12 +31,12 @@ jobs:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           PART: ${{ contains(github.event.head_commit.message, '[평가 대화]') && 'talk' || contains(github.event.head_commit.message, '[평가 말]') && 'extraction' || '' }}
-          FULL: ${{ github.event_name != 'push' || contains(github.event.head_commit.message, '[평가') }}
+          DEV: ${{ contains(github.event.head_commit.message, '[평가 연습]') }}
         run: |
-          if [ "$FULL" != true ]; then
+          if [ "$DEV" = true ]; then
             echo "== Gemini"; GROQ_API_KEY= .venv/bin/python eval/run_eval.py --dev
             echo "== Groq"; GEMINI_API_KEY= .venv/bin/python eval/run_eval.py --dev      # 모델이 섞이지 않게 따로 잰다
           else .venv/bin/python eval/run_eval.py "$(realpath ../old)" "$(realpath ../current)" $PART; fi
       - name: 결과 출력
-        if: github.event_name != 'push' || contains(github.event.head_commit.message, '[평가')
-        run: .venv/bin/python -c "import json;print('RESULT'+json.dumps(json.load(open('eval/results.json',encoding='utf-8'))))"
+        if: always()             # 중간에 실패해도 끝난 부분은 남긴다
+        run: test ! -f eval/results.json || .venv/bin/python -c "import json;print('RESULT'+json.dumps(json.load(open('eval/results.json',encoding='utf-8'))))"

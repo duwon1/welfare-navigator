@@ -143,25 +143,40 @@ for s in json.load(open(sys.argv[2], encoding="utf-8")):
     out[s["id"]] = [["", h["name"], h.get("org") or "샘플"] for h in hits]
 print(json.dumps(out))
 """
-# 고르기 전 버전은 그 버전의 평가 코드로 돌린다. 채점에 안 쓰는 문장은 만들지 않는다
+# 고르기 전 버전은 그 버전의 평가 코드로 돌린다. 채점에 안 쓰는 문장은 만들지 않고, 다시 묻는 횟수는 새 버전과 같다
 CURRENT = """
 import json, sys
 sys.path[:0] = [sys.argv[1], sys.argv[1] + "/eval"]
 import run_eval, chatbot, limits, llm
 llm.chat, limits.DEFAULT_DAILY_LIMIT = run_eval.patient_chat, 10_000
 chatbot._spoken_answer = lambda chat, message, state, names, total, question, plain: (plain, 0)
+once, retries = chatbot.turn, 0
+def turn(data):
+    global retries
+    for _ in range(3):
+        r = once(data)
+        if r["mode"] != "unavailable":
+            break
+        retries += 1
+    return r
+chatbot.turn = turn
 rows = run_eval.as_far_as_possible(run_eval.run_new, json.load(open(sys.argv[2], encoding="utf-8")))
-print(json.dumps({r["id"]: r["last"]["hits"] for r in rows}))
+print(json.dumps({"shown": {r["id"]: r["last"]["hits"] for r in rows}, "retries": retries}))
 """
 
 
 def run_version(code: str, folder: str, **env) -> dict:
-    """다른 버전을 따로 띄워 {상황: [[혜택 id, 이름, 기관], ...]}를 받는다."""
+    """다른 버전을 따로 띄워 마지막 줄의 JSON을 받는다. 실패하면 이유를 보여 주고 빈 결과를 돌려준다 (다른 버전의 결과는 남긴다)."""
     done = subprocess.run([sys.executable, "-c", code, folder, str(HERE / "scenarios2.json")], capture_output=True, text=True,
                           encoding="utf-8", cwd=folder, env={**os.environ, "PYTHONIOENCODING": "utf-8", **env})
-    if done.returncode:
-        sys.exit(done.stderr)
-    return json.loads(done.stdout.strip().splitlines()[-1])
+    print(*[line for line in done.stdout.splitlines()[:-1]], done.stderr[-2000:], sep="\n")
+    return {} if done.returncode else json.loads(done.stdout.strip().splitlines()[-1])
+
+
+def save(results: dict) -> None:
+    """한 부분이 끝날 때마다 저장한다. 뒤에서 실패해도 AI 한도를 쓴 결과를 잃지 않게 한다."""
+    results["models"] = models
+    (HERE / "results.json").write_text(json.dumps(results, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
 
 
 def with_ids(shown: dict) -> dict:
@@ -188,15 +203,20 @@ def main() -> None:
     if part != "extraction":
         rows = results["talks"] = as_far_as_possible(run_new, load("scenarios2.json"))
         results["new"] = {r["id"]: r["last"]["hits"] for r in rows}
-        results["current"] = run_version(CURRENT, sys.argv[2])
-        results["old"] = with_ids(run_version(OLD, sys.argv[1], GROQ_API_KEY=groq, GEMINI_API_KEY=""))
         results["seconds"] = {k: {"count": len(v), "median": round(statistics.median(v), 2), "max": round(max(v), 2)} for k, v in seconds.items() if v}
-        results["retries"] = retries
+        results["retries"] = {"new": retries}
+        save(results)
+        current = run_version(CURRENT, sys.argv[2])
+        results["current"], results["retries"]["current"] = current.get("shown", {}), current.get("retries")
+        save(results)
+        results["old"] = with_ids(run_version(OLD, sys.argv[1], GROQ_API_KEY=groq, GEMINI_API_KEY=""))
+        save(results)
     if part != "talk":
         results["extraction"] = as_far_as_possible(read_message, load("extraction.json"))
-    results["models"] = models
-    (HERE / "results.json").write_text(json.dumps(results, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    save(results)
     print("저장 완료", models)
+    if part != "extraction" and not (results["current"] and results["old"]):
+        sys.exit("다른 버전의 결과가 비어 있음")
 
 
 if __name__ == "__main__":
