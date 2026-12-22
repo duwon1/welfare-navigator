@@ -156,8 +156,8 @@ def turn(data: dict, use_ai: bool = True) -> dict:
     index = _gov
     message, raw, asked, shown, offset, exclude = (data.get(k) for k in ("message", "state", "asked", "shown", "offset", "exclude"))
     message = privacy.mask(message.strip())[:MAX_INPUT_CHARS] if isinstance(message, str) else ""
-    if isinstance(raw, dict) and isinstance(raw.get("topic"), str):
-        raw = {**raw, "topic": privacy.mask(raw["topic"])}
+    if isinstance(raw, dict):
+        raw = {**raw, **{k: privacy.mask(raw[k]) for k in ("topic", "need") if isinstance(raw.get(k), str)}}
     state = conditions.clean_state(raw)
     asked = asked if isinstance(asked, str) and asked in conditions.QUESTION_FIELDS else None
     shown = [s for s in shown if isinstance(s, str)][:MAX_SHOWN] if isinstance(shown, list) else []

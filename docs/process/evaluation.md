@@ -100,5 +100,5 @@ Gemini가 붐벼 답을 주지 못한 일(503 오류)이 31번 있었다. 평가
 ## 다시 재는 방법
 문제와 정답, 채점 코드는 [eval/](../../eval/), 이번 결과 원본은 [eval/results/picking.json](../../eval/results/picking.json)에 있다.
 ```bash
-python eval/score.py eval/results/picking.json
+python eval/score.py eval/results/picking.json eval/scenarios2.json
 ```

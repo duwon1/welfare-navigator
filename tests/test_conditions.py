@@ -89,7 +89,7 @@ class RegionTests(unittest.TestCase):
 
 
 class CleanStateTests(unittest.TestCase):
-    EMPTY = {"target": "me", "region": None, "age": None, "status": {}, "income": None, "topic": "", "terms": [], "names": [],
+    EMPTY = {"target": "me", "region": None, "age": None, "status": {}, "income": None, "topic": "", "terms": [], "names": [], "need": "",
              "skipped": [], "asked": 0}
 
     def test_garbage_becomes_empty_state(self):
@@ -102,6 +102,7 @@ class CleanStateTests(unittest.TestCase):
 
     def test_scheme_names_are_cleaned(self):
         self.assertEqual(conditions.clean_state({})["names"], [])
+        self.assertEqual([conditions.clean_state({"need": n})["need"] for n in (3, None, " 월세 ", "가" * 500)], ["", "", "월세", "가" * conditions.MAX_NEED])
         self.assertEqual(conditions.clean_state({"names": "장제급여"})["names"], [])
         got = conditions.clean_state({"names": ["가" * 30, 3, " 장제급여 ", "나", "다", "라", "마"]})["names"]
         self.assertEqual(got, ["가" * 20, "장제급여", "나", "다", "라"])
@@ -113,7 +114,7 @@ class CleanStateTests(unittest.TestCase):
 
     def test_good_values_are_kept(self):
         good = {"target": "parent", "region": ["경기도", "부천시"], "age": [70, 70], "status": {"no_house": False}, "income": 1,
-                "topic": "의료비", "terms": ["진료비"], "names": ["의료급여"], "skipped": ["work"], "asked": 2}
+                "topic": "의료비", "terms": ["진료비"], "names": ["의료급여"], "need": "병원비가 많이 나와요", "skipped": ["work"], "asked": 2}
         self.assertEqual(conditions.clean_state(good), good)
 
 

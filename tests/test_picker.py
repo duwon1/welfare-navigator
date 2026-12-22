@@ -48,7 +48,9 @@ class PickTests(unittest.TestCase):
         return picker.pick(INDEX, POOL, st or state(), message, 39, question, chat)
 
     def pick(self, picks, text, **kwargs):
-        return self.pick_raw(json.dumps({"picks": picks, "text": text}, ensure_ascii=False), **kwargs)
+        """picks: 직접 도움이 된다고 답한 번호. (번호, 판단)으로 쓰면 그 판단으로 답한다."""
+        rows = [dict(zip(("number", "fit"), p if isinstance(p, tuple) else (p, "직접")), gives="생활비") for p in picks]
+        return self.pick_raw(json.dumps({"picks": rows, "text": text}, ensure_ascii=False), **kwargs)
 
     def test_picks_keep_the_order_and_drop_bad_numbers(self):
         got = self.pick([3, 1, 3, 99, 0, -1, True, "2", 2.0], "골랐어요.")
@@ -56,6 +58,14 @@ class PickTests(unittest.TestCase):
 
     def test_at_most_four(self):
         self.assertEqual(self.pick([1, 2, 3, 4, 5], "골랐어요.").hits, POOL[:4])
+
+    def test_only_direct_help_is_kept(self):
+        got = self.pick([(1, "비슷"), 2, (3, "비슷"), (4, "몰라"), (5, None)], "골랐어요.")
+        self.assertEqual(got.hits, [POOL[1]])
+        self.assertEqual(self.pick([(n, "비슷") for n in (1, 2)] + [3, 4, 5, 6], "골랐어요.").hits, POOL[2:6])      # 빼고 남은 것에서 넷을 센다
+        none = self.pick([(1, "비슷")], "골랐어요.")
+        self.assertEqual((none.hits, none.text), ([], ""))
+        self.assertEqual(self.pick([1, (2, "비슷")], f"{NAMES[1]}도 있어요.").text, "")                         # 뺀 혜택은 말하지 않는다
 
     def test_nothing_fits(self):
         got = self.pick([], "없어요.")
@@ -86,7 +96,7 @@ class PickTests(unittest.TestCase):
 
     def test_unpicked_name_inside_a_picked_name_is_fine(self):
         index = gov.GovIndex([item(1, name="첫만남이용권 지원"), item(2, name="첫만남이용권")])
-        chat = lambda *_, **__: ('{"picks": [1], "text": "첫만남이용권 지원이 있어요."}', 1, "fake")
+        chat = lambda *_, **__: ('{"picks": [{"number": 1, "gives": "", "fit": "직접"}], "text": "첫만남이용권 지원이 있어요."}', 1, "fake")
         self.assertEqual(picker.pick(index, HITS[:2], state(), "", 2, "", chat).text, "첫만남이용권 지원이 있어요.")
 
     def test_only_the_question_of_the_buttons_is_asked(self):
@@ -112,10 +122,19 @@ class PickTests(unittest.TestCase):
             self.assertIn(expected, self.sent)
         self.assertNotIn("[사용자의 말]", self.sent)
 
+    def test_buttons_still_send_what_the_user_said_first(self):
+        said = state(need="집주인이 전세금을 안 돌려줘요")
+        self.pick([1], "골랐어요.", message="", st=said)
+        self.assertIn("[사용자의 말] 집주인이 전세금을 안 돌려줘요", self.sent)
+        self.pick([1], "골랐어요.", message="인천 살아요", st=said)
+        self.assertIn("[사용자의 말] 집주인이 전세금을 안 돌려줘요 / 인천 살아요", self.sent)
+        self.pick([1], "골랐어요.", message="집주인이 전세금을 안 돌려줘요", st=said)
+        self.assertEqual(self.sent.count("집주인이"), 1)
+
     def test_search_only_target_of_bokjiro_is_not_sent(self):
         index = gov.GovIndex([item(1, source="복지로", target="검색용 주제")])
         self.pick([1], "골랐어요.")
-        chat = lambda messages, **_: (self.assertNotIn("검색용 주제", str(messages)), ('{"picks": [1], "text": "골랐어요."}', 1, "fake"))[1]
+        chat = lambda messages, **_: (self.assertNotIn("검색용 주제", str(messages)), ('{"picks": [{"number": 1, "gives": "", "fit": "직접"}], "text": "골랐어요."}', 1, "fake"))[1]
         self.assertEqual(len(picker.pick(index, HITS[:1], state(), "", 1, "", chat).hits), 1)
 
 

@@ -43,13 +43,13 @@ class ParseTests(unittest.TestCase):
         update = self.parse("부천 사는 28살인데 월세가 부담돼요", {
             "set": [fact("region", "부천", "부천 사는"), fact("age", [28, 28], "28살")], "topic": "월세", "terms": ["임차료"],
             "intent": "search"})
-        self.assertEqual(update.state, state(region=BUCHEON, age=[28, 28], topic="월세", terms=["임차료"]))
+        self.assertEqual(update.state, state(region=BUCHEON, age=[28, 28], topic="월세", terms=["임차료"], need="부천 사는 28살인데 월세가 부담돼요"))
         self.assertEqual((update.intent, update.dropped, update.tokens), ("search", [], 70))
 
     def test_condition_without_quote_in_message_is_dropped(self):
         update = self.parse("월세가 부담돼요", {"set": [fact("no_house", True, "집이 없어요"), fact("age", [28, 28], ""),
                                                   {"field": "job_seeking", "value": True}], "topic": "월세"})
-        self.assertEqual(update.state, state(topic="월세"))
+        self.assertEqual(update.state, state(topic="월세", need="월세가 부담돼요"))
         self.assertCountEqual(update.dropped, ["no_house", "age", "job_seeking"])
 
     def test_unknown_field_or_value_is_dropped(self):
@@ -98,6 +98,7 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(new["names"], ["장제급여"])
         kept = self.parse("저는 40살이에요", {"topic": "없음", "names": ["엉뚱한 제도"]}, before=new).state
         self.assertEqual(kept["names"], ["장제급여"])
+        self.assertEqual((new["need"], kept["need"]), ("장례 치를 돈이 없어요", "장례 치를 돈이 없어요"))      # 찾는 것이 바뀔 때만 바꾼다
         self.assertEqual(self.parse("어머니 거요", {"target": {"value": "parent", "quote": "어머니"}}, before=new).state["names"], ["장제급여"])
 
     def test_detail_question_about_shown_cards_changes_nothing(self):
@@ -107,7 +108,7 @@ class ParseTests(unittest.TestCase):
 
     def test_detail_without_cards_is_a_search(self):
         update = self.parse("국가유공자인데 틀니 지원이 궁금해요", {"intent": "detail", "topic": "틀니", "set": [fact("veteran", True, "국가유공자")]})
-        self.assertEqual((update.intent, update.state), ("search", state(topic="틀니", status={"veteran": True})))
+        self.assertEqual((update.intent, update.state), ("search", state(topic="틀니", status={"veteran": True}, need="국가유공자인데 틀니 지원이 궁금해요")))
 
     def test_other_counts_only_when_nothing_was_said(self):
         self.assertEqual(self.parse("안녕하세요", {"intent": "other"}).intent, "other")

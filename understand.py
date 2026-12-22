@@ -123,7 +123,7 @@ def _with_fact(index, state: dict, name: str, value) -> dict | None:
 def _change_target(state: dict, target: str) -> dict:
     """대상을 바꾸면 지역과 찾는 내용만 남긴다."""
     return conditions.clean_state({"target": target, "region": state["region"], "topic": state["topic"],
-                                   "terms": state["terms"], "names": state["names"]})
+                                   "terms": state["terms"], "names": state["names"], "need": state["need"]})
 
 
 def without(state: dict, name: str) -> dict:
@@ -176,10 +176,10 @@ def parse(index, message: str, state: dict, asked: str | None, chat, shown: bool
             new = changed
     topic = reply.get("topic")
     if isinstance(topic, str) and topic.strip(" .") not in ("", "없음"):
-        new = {**new, "topic": topic, "terms": _list(reply.get("terms")), "names": _list(reply.get("names"))}
+        new = {**new, "topic": topic, "terms": _list(reply.get("terms")), "names": _list(reply.get("names")), "need": message}
     elif not new["topic"]:
         found = [topic for name, topic in SITUATION_TOPICS.items() if new["status"].get(name)]
-        new = {**new, "topic": found[0] if found else ""}
+        new = {**new, "topic": found[0], "need": message} if found else new
     new = conditions.clean_state(new)
     if reply.get("intent") == "other" and new == state:
         return Update(state, "other", tokens=tokens)

@@ -44,7 +44,7 @@ ANYONE = {"JA0322", "JA0410"}            # '해당사항없음' = 이 묶음의 
 COMMON = {STATUS[name][0] for name in ("job_seeking", "employee", "college", "single_household", "no_house", "many_children")}
 INCOME_CODES = ["JA0201", "JA0202", "JA0203", "JA0204", "JA0205"]
 QUESTION_FIELDS = {"topic", "region", "age", "work", "birth", "single_household", "no_house", "many_children"}
-MAX_TOPIC, MAX_TERMS, MAX_NAMES, MAX_WORD = 100, 3, 5, 20
+MAX_TOPIC, MAX_TERMS, MAX_NAMES, MAX_WORD, MAX_NEED = 100, 3, 5, 20, 200
 _BIRTH_RE = re.compile(r"임신|임산부|출산|출생|태어|신생아|육아|보육|영아|아기|산모|난임")
 
 
@@ -73,6 +73,7 @@ def clean_state(raw: object) -> dict:
         "topic": topic.strip()[:MAX_TOPIC] if isinstance(topic, str) else "",
         "terms": [t[:MAX_WORD] for t in _strings(raw.get("terms"))[:MAX_TERMS]],
         "names": [n[:MAX_WORD] for n in _strings(raw.get("names"))[:MAX_NAMES]],
+        "need": raw["need"].strip()[:MAX_NEED] if isinstance(raw.get("need"), str) else "",      # 찾는 것을 말한 그대로
         "skipped": [s for s in dict.fromkeys(_strings(raw.get("skipped"))) if s in QUESTION_FIELDS],
         "asked": raw["asked"] if _is_int(raw.get("asked"), 0, 100) else 0,
     }

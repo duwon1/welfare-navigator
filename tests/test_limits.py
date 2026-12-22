@@ -79,7 +79,7 @@ class PrivacyTests(Base):
     def test_ai_never_receives_resident_number(self):
         with env(), mock.patch.object(chatbot, "_gov", gov.GovIndex([], "2026-12-22")), \
                 mock.patch.object(chatbot.llm, "chat", side_effect=chatbot.llm.LLMUnavailable("x")) as chat:
-            chatbot.turn({"message": "아기가 태어났어요 900101-1234567", "state": {"topic": "900101-1234567"}})
+            chatbot.turn({"message": "아기가 태어났어요 900101-1234567", "state": {"topic": "900101-1234567", "need": "900101-1234567"}})
         chat.assert_called()
         self.assertNotIn("1234567", str(chat.call_args_list))
 

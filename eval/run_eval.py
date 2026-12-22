@@ -1,9 +1,10 @@
 """실제 AI로 평가 문제를 풀고 결과를 results.json 에 저장한다. 채점은 score.py 가 한다.
 
-실행: python eval/run_eval.py <처음 버전 폴더> <고르기 전 버전 폴더> [talk|extraction]     (무료 한도 때문에 나눠서 돌릴 수 있다)
-      python eval/run_eval.py --dev      (고칠 때 쓰는 연습용 문장 dev.json 만)
-(필요: GEMINI_API_KEY, 처음 버전이 쓰는 GROQ_API_KEY, data/ 의 혜택 자료)
-처음 버전은 커밋 a835e3d, 고르기 전 버전은 9fe571c 를 꺼낸 폴더이고, 같은 혜택 자료를 data/ 에 넣어 둔다.
+실행: python eval/run_eval.py <고치기 전 버전 폴더> [talk|extraction]     (무료 한도 때문에 나눠서 돌릴 수 있다)
+      python eval/run_eval.py --dev           (고칠 때 쓰는 연습용 문장 dev.json 만)
+      python eval/run_eval.py --practice      (고칠 때 쓰는 연습용 상황 scenarios2.json 만)
+(필요: GEMINI_API_KEY, data/ 의 혜택 자료)
+고치기 전 버전은 커밋 e325240 을 꺼낸 폴더이고, 같은 혜택 자료를 data/ 에 넣어 둔다. results/picking.json 은 그 커밋의 평가 코드로 만들었다.
 """
 import json
 import os
@@ -18,7 +19,6 @@ sys.path.insert(0, str(HERE.parent))
 
 import chatbot  # noqa: E402
 import conditions  # noqa: E402
-import gov  # noqa: E402
 import limits  # noqa: E402
 import llm  # noqa: E402
 import questions  # noqa: E402
@@ -127,48 +127,21 @@ def run_new(scenario: dict) -> dict:
             "state": {k: r["state"][k] for k in (*FIELDS, "topic", "terms", "names")}}
 
 
-OLD = """
-import json, sys, time
-sys.path.insert(0, sys.argv[1])
-import chatbot, llm
-out = {}
-for s in json.load(open(sys.argv[2], encoding="utf-8")):
-    hits = chatbot._retrieve(s["full"])
-    if not hits:
-        for wait in (15, 30, 60, 60, 0):
-            hits, _, ok = chatbot._llm_pick(s["full"])
-            if ok:
-                break
-            time.sleep(wait)
-    out[s["id"]] = [["", h["name"], h.get("org") or "샘플"] for h in hits]
-print(json.dumps(out))
-"""
-# 고르기 전 버전은 그 버전의 평가 코드로 돌린다. 채점에 안 쓰는 문장은 만들지 않고, 다시 묻는 횟수는 새 버전과 같다
+# 고치기 전 버전은 그 버전의 평가 코드로 돌린다. 다시 묻는 횟수는 새 버전과 같다
 CURRENT = """
 import json, sys
 sys.path[:0] = [sys.argv[1], sys.argv[1] + "/eval"]
-import run_eval, chatbot, limits, llm
+import run_eval, limits, llm
 llm.chat, limits.DEFAULT_DAILY_LIMIT = run_eval.patient_chat, 10_000
-chatbot._spoken_answer = lambda chat, message, state, names, total, question, plain: (plain, 0)
-once, retries = chatbot.turn, 0
-def turn(data):
-    global retries
-    for _ in range(3):
-        r = once(data)
-        if r["mode"] != "unavailable":
-            break
-        retries += 1
-    return r
-chatbot.turn = turn
 rows = run_eval.as_far_as_possible(run_eval.run_new, json.load(open(sys.argv[2], encoding="utf-8")))
-print(json.dumps({"shown": {r["id"]: r["last"]["hits"] for r in rows}, "retries": retries}))
+print(json.dumps({"shown": {r["id"]: r["last"]["hits"] for r in rows}, "retries": run_eval.retries}))
 """
 
 
-def run_version(code: str, folder: str, **env) -> dict:
+def run_version(code: str, folder: str) -> dict:
     """다른 버전을 따로 띄워 마지막 줄의 JSON을 받는다. 실패하면 이유를 보여 주고 빈 결과를 돌려준다 (다른 버전의 결과는 남긴다)."""
-    done = subprocess.run([sys.executable, "-c", code, folder, str(HERE / "scenarios2.json")], capture_output=True, text=True,
-                          encoding="utf-8", cwd=folder, env={**os.environ, "PYTHONIOENCODING": "utf-8", **env})
+    done = subprocess.run([sys.executable, "-c", code, folder, str(HERE / "scenarios3.json")], capture_output=True, text=True,
+                          encoding="utf-8", cwd=folder, env={**os.environ, "PYTHONIOENCODING": "utf-8"})
     print(*[line for line in done.stdout.splitlines()[:-1]], done.stderr[-2000:], sep="\n")
     return {} if done.returncode else json.loads(done.stdout.strip().splitlines()[-1])
 
@@ -177,15 +150,6 @@ def save(results: dict) -> None:
     """한 부분이 끝날 때마다 저장한다. 뒤에서 실패해도 AI 한도를 쓴 결과를 잃지 않게 한다."""
     results["models"] = models
     (HERE / "results.json").write_text(json.dumps(results, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-
-
-def with_ids(shown: dict) -> dict:
-    """처음 버전은 id를 남기지 않으므로 이름과 기관으로 찾는다. 자료에 없는 것은 직접 정리한 샘플이다."""
-    known = {}
-    for item in chatbot._gov.items:
-        known.setdefault(gov._loose_key(item), item["id"])
-    find = lambda name, org: next((known[k] for t in ("중앙행정기관", "") if (k := gov._loose_key({"name": name, "org": org, "org_type": t})) in known), "샘플:" + name)
-    return {case: [[i or find(name, org), name, org] for i, name, org in hits] for case, hits in shown.items()}
 
 
 def main() -> None:
@@ -197,25 +161,25 @@ def main() -> None:
             print("O" if right else "X", case["message"], "" if right else json.dumps([r, case["expected"]], ensure_ascii=False), r["topic"], r["terms"], r["names"])
         print(models)
         return
-    groq = os.environ.pop("GROQ_API_KEY", "")        # 모델이 섞이지 않게 Groq는 처음 버전에만 준다 (그 버전의 Gemini 모델은 종료됐다)
-    part = sys.argv[3] if len(sys.argv) > 3 else ""
+    os.environ.pop("GROQ_API_KEY", "")               # 모델이 섞이지 않게 Gemini만 쓴다
+    practice, part = sys.argv[1] == "--practice", sys.argv[2] if len(sys.argv) > 2 else ""
     results = {"data_date": chatbot._gov.collected_at[:10]}
     if part != "extraction":
-        rows = results["talks"] = as_far_as_possible(run_new, load("scenarios2.json"))
+        rows = results["talks"] = as_far_as_possible(run_new, load("scenarios2.json" if practice else "scenarios3.json"))
         results["new"] = {r["id"]: r["last"]["hits"] for r in rows}
         results["seconds"] = {k: {"count": len(v), "median": round(statistics.median(v), 2), "max": round(max(v), 2)} for k, v in seconds.items() if v}
         results["retries"] = {"new": retries}
         save(results)
-        current = run_version(CURRENT, sys.argv[2])
+        if practice:
+            return
+        current = run_version(CURRENT, sys.argv[1])
         results["current"], results["retries"]["current"] = current.get("shown", {}), current.get("retries")
-        save(results)
-        results["old"] = with_ids(run_version(OLD, sys.argv[1], GROQ_API_KEY=groq, GEMINI_API_KEY=""))
         save(results)
     if part != "talk":
         results["extraction"] = as_far_as_possible(read_message, load("extraction.json"))
     save(results)
     print("저장 완료", models)
-    if part != "extraction" and not (results["current"] and results["old"]):
+    if part != "extraction" and not results["current"]:
         sys.exit("다른 버전의 결과가 비어 있음")
 
 

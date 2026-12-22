@@ -36,7 +36,7 @@ def understood(**reply):
 
 
 def picked(*numbers, text="골랐어요."):
-    return json.dumps({"picks": numbers, "text": text}, ensure_ascii=False), 40, "m"
+    return json.dumps({"picks": [{"number": n, "gives": "", "fit": "직접"} for n in numbers], "text": text}, ensure_ascii=False), 40, "m"
 
 
 class TurnBase(unittest.TestCase):
@@ -160,7 +160,7 @@ class TurnTests(TurnBase):
 
     def test_choosing_another_topic_clears_old_scheme_names(self):
         for option in chatbot.questions.OPTIONS["topic"]:
-            self.assertEqual(option["set"]["names"], [])
+            self.assertEqual((option["set"]["names"], option["set"]["need"]), ([], ""))
 
     def test_typed_city_is_matched_to_the_official_name(self):
         for typed in ("부천", "부천시 원미구", "부천시"):

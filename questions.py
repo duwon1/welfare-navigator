@@ -20,7 +20,7 @@ def _yes_no(name: str) -> list[dict]:
 
 
 OPTIONS = {
-    "topic": [{"label": label, "set": {"topic": label, "terms": terms, "names": []}} for label, terms in (
+    "topic": [{"label": label, "set": {"topic": label, "terms": terms, "names": [], "need": ""}} for label, terms in (
         ("월세·주거", ["월세", "전세", "임대주택"]), ("취업", ["구직", "직업훈련"]), ("생활비", ["생계", "생활안정"]),
         ("의료비", ["진료비", "치료비"]), ("출산·육아", ["출산", "육아", "임신"]), ("학비", ["장학금", "등록금"]),
         ("창업", ["소상공인"]))],
