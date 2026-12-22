@@ -139,6 +139,90 @@ class RouteTests(unittest.TestCase):
         self.assertEqual(ans.call_args.args, ("안녕", []))   # 키는 넘기지 않는다
 
 
+class PublicSiteTests(unittest.TestCase):
+    """공개 주소(Vercel)에서의 동작."""
+    PRIVACY = "입력한 내용은 AI 업체로 전송됩니다. 주민등록번호 같은 개인정보는 넣지 마세요."
+    NOTICE = "체험 링크로 들어오면 AI 답변을 볼 수 있어요. 지금은 검색 결과만 보여 드려요."
+
+    def setUp(self):
+        self.client = server.app.test_client()
+        server._recent.clear()
+        self.addCleanup(server._recent.clear)
+        old = chatbot._gov
+        self.addCleanup(lambda: setattr(chatbot, "_gov", old))
+
+    def _env(self, **values):
+        clean = {k: v for k, v in os.environ.items() if k not in ("VERCEL", "DEMO_CODE")}
+        return mock.patch.dict(os.environ, {**clean, **values}, clear=True)
+
+    def _ask(self, headers=None):
+        reply = {"answer": "ok", "mode": "ai", "tokens": 3, "sources": []}
+        with mock.patch.object(server.chatbot, "answer", return_value=reply) as ans:
+            res = self.client.post("/api/chat", json={"message": "월세"}, headers=headers or {})
+        return res, ans
+
+    def test_only_the_right_code_opens_ai(self):
+        with self._env(VERCEL="1", DEMO_CODE="abc"):
+            for code, expected in (("abc", True), ("wrong", False), (None, False)):
+                with self.subTest(code=code):
+                    res, ans = self._ask({"X-Demo-Code": code} if code else None)
+                    self.assertIs(ans.call_args.kwargs["use_ai"], expected)
+                    self.assertIs(res.get_json()["ai_open"], expected)
+                    self.assertNotIn("abc", res.get_data(as_text=True))
+
+    def test_code_may_contain_any_characters(self):
+        from urllib.parse import quote
+        with self._env(VERCEL="1", DEMO_CODE="가 나&+%"):     # 브라우저는 encodeURIComponent로 보낸다
+            self.assertTrue(self._ask({"X-Demo-Code": quote("가 나&+%")})[1].call_args.kwargs["use_ai"])
+
+    def test_total_tokens_are_not_public(self):
+        with self._env(VERCEL="1", DEMO_CODE="abc"):
+            self.assertNotIn("total_tokens", self._ask()[0].get_json())
+            self.assertNotIn("사용 토큰", self.client.get("/").get_data(as_text=True))
+        with self._env():
+            self.assertIn("total_tokens", self._ask()[0].get_json())
+            self.assertIn("사용 토큰", self.client.get("/").get_data(as_text=True))
+
+    def test_public_visitors_have_separate_limits(self):
+        with self._env(VERCEL="1"):
+            codes = {self._ask({"X-Forwarded-For": f"203.0.113.{i}"})[0].status_code for i in range(21)}
+        self.assertEqual(codes, {200})
+
+    def test_same_public_visitor_is_limited(self):
+        with self._env(VERCEL="1"):
+            codes = [self._ask({"X-Forwarded-For": "203.0.113.7"})[0].status_code for _ in range(21)]
+        self.assertEqual((codes[19], codes[20]), (200, 429))
+
+    def test_forwarded_header_is_ignored_on_pc(self):
+        with self._env():
+            codes = [self._ask({"X-Forwarded-For": f"203.0.113.{i}"})[0].status_code for i in range(21)]
+        self.assertEqual(codes[20], 429)
+
+    def test_huge_request_is_rejected(self):
+        res = self.client.post("/api/chat", data=b"x" * 70000, content_type="application/json")
+        self.assertEqual(res.status_code, 413)
+
+    def test_page_shows_privacy_notice_and_data_date(self):
+        chatbot._gov = FakeIndex(0)
+        html = self.client.get("/").get_data(as_text=True)
+        self.assertIn(self.PRIVACY, html)
+        self.assertIn("데이터 기준일 " + datetime.now().strftime("%Y-%m-%d"), html)
+        chatbot._gov = None
+        self.assertNotIn("데이터 기준일", self.client.get("/").get_data(as_text=True))
+
+    def test_demo_notice_only_on_public_site(self):
+        with self._env(VERCEL="1"):
+            self.assertIn(self.NOTICE, self.client.get("/").get_data(as_text=True))
+        with self._env():
+            self.assertNotIn(self.NOTICE, self.client.get("/").get_data(as_text=True))
+
+    def test_search_engines_are_told_to_stay_out(self):
+        self.assertEqual(self.client.get("/").headers["X-Robots-Tag"], "noindex")
+        robots = self.client.get("/robots.txt")
+        self.assertEqual(robots.get_data(as_text=True), "User-agent: *\nDisallow: /\n")
+        self.assertEqual(robots.mimetype, "text/plain")
+
+
 class AuthErrorTests(unittest.TestCase):
     def test_wrong_key_fails_fast_with_clear_message(self):
         import urllib.error

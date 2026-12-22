@@ -75,6 +75,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
 .input-row { display: flex; gap: 8px; padding: 12px 14px; border-top: 1px solid var(--line); }
 .input-row input { font-size: 16px; flex: 1; min-width: 0; border: 1.5px solid #cbd5e1; border-radius: 999px; padding: 11px 16px; font-size: .92rem; font-family: inherit; }
 .input-row input:focus { outline: 0; border-color: var(--blue); box-shadow: 0 0 0 3px #dbe4ff; }
+.demo-note { margin: 0 14px 10px; padding: 8px 12px; border-radius: 10px; background: var(--blue-soft); color: #334155; font-size: .8rem; line-height: 1.5; text-align: center; }
 .status { text-align: center; font-size: .72rem; color: var(--sub); padding: 0 12px 12px; }
 
 footer.site { max-width: 980px; margin: 0 auto; padding: 8px 20px 28px; font-size: .75rem; color: var(--sub); line-height: 1.7; text-align: center; }
