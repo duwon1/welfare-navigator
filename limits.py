@@ -1,5 +1,4 @@
-"""AI 사용 제한. 공개 주소에서 모르는 사람이 AI 한도를 쓰지 못하게 막는다."""
-import hmac
+"""AI 사용 제한. 공개 주소에서 AI 무료 한도를 다 쓰지 않게 하루 횟수를 센다."""
 import os
 import threading
 from datetime import datetime, timedelta, timezone
@@ -19,16 +18,8 @@ def run_locally() -> None:
 
 
 def is_public() -> bool:
-    """공개 주소에서 도는 중인가? PC에서 직접 켠 경우가 아니면 모두 공개로 본다 (설정을 빠뜨려도 AI가 열리지 않게)."""
+    """공개 주소에서 도는 중인가? PC에서 직접 켠 경우가 아니면 모두 공개로 본다."""
     return not _local
-
-
-def ai_allowed(code: str) -> bool:
-    """PC에서는 항상 허용. 공개 주소에서는 체험 코드가 맞아야 하고, DEMO_CODE를 안 넣었으면 모두 막는다."""
-    if not is_public():
-        return True
-    expected = os.getenv("DEMO_CODE", "").strip()
-    return bool(expected) and hmac.compare_digest(code.strip().encode(), expected.encode())
 
 
 def take_daily(now: datetime | None = None) -> bool:

@@ -18,7 +18,7 @@ import privacy  # noqa: E402
 
 def env(**values):
     """제한과 관련된 환경 변수를 지운 뒤 필요한 것만 넣는다."""
-    clean = {k: v for k, v in os.environ.items() if k not in ("DEMO_CODE", "AI_DAILY_LIMIT")}
+    clean = {k: v for k, v in os.environ.items() if k != "AI_DAILY_LIMIT"}
     return mock.patch.dict(os.environ, {**clean, **values}, clear=True)
 
 
@@ -28,23 +28,6 @@ class Base(unittest.TestCase):
         limits.reset()
         self.addCleanup(cache._store.clear)
         self.addCleanup(limits.reset)
-
-
-class DemoCodeTests(Base):
-    def test_public_visitor_needs_the_code(self):
-        with env(DEMO_CODE="abc"):
-            self.assertEqual([limits.ai_allowed(c) for c in ("abc", "", "abd", "한글")], [True, False, False, False])
-
-    def test_missing_demo_code_closes_ai(self):
-        with env():
-            self.assertFalse(limits.ai_allowed(""))
-        with env(DEMO_CODE="  "):
-            self.assertFalse(limits.ai_allowed("  "))
-
-    def test_local_run_needs_no_code(self):
-        with env(), mock.patch.object(limits, "_local", False):
-            limits.run_locally()
-            self.assertTrue(limits.ai_allowed(""))
 
 
 class DailyLimitTests(Base):

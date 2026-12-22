@@ -23,7 +23,6 @@ PAGE = 4                   # 관련 있을 수 있는 혜택을 한 번에 보�
 MAX_SHOWN = 12             # '그건 어디서 신청해?'에 쓸, 화면에 있는 혜택 수
 
 GREETING = "안녕하세요! 어떤 도움이 필요하신지 편하게 말씀해 주세요."
-NEED_LINK = "이 서비스는 AI와 대화하며 혜택을 찾아요. 체험 링크로 들어오시면 바로 써 보실 수 있어요."
 NO_DATA = "혜택 자료를 아직 준비하지 못했어요. 잠시 후 다시 시도해 주세요."
 TRY_LATER = "지금은 AI를 쓸 수 없어요. 잠시 후 다시 시도해 주세요."
 USED_UP = "오늘 쓸 수 있는 AI 횟수를 다 썼어요. 내일 다시 찾아 주세요."
@@ -158,7 +157,7 @@ def _official_region(index, state: dict) -> tuple[dict, list[str]]:
     return {**state, "region": region}, [] if region[1] else [f"‘{sigungu}’ 지역을 찾지 못해 {sido}로 찾았어요."]
 
 
-def turn(data: dict, use_ai: bool = True) -> dict:
+def turn(data: dict) -> dict:
     index = _gov
     message, raw, asked, shown, offset, exclude = (data.get(k) for k in ("message", "state", "asked", "shown", "offset", "exclude"))
     message = privacy.mask(message.strip())[:MAX_INPUT_CHARS] if isinstance(message, str) else ""
@@ -173,8 +172,6 @@ def turn(data: dict, use_ai: bool = True) -> dict:
     # hits: AI가 고른 혜택(찾는 내용과 달라 loose면 조건만 맞는 혜택), others: 관련 있을 수 있는 혜택
     result = {"state": state, "hits": [], "others": [], "total": 0, "loose": False, "relax": [], "question": None, "notices": [],
               "mode": "rules", "tokens": 0}
-    if not use_ai:
-        return {**result, "answer": NEED_LINK, "mode": "unavailable"}
     if index is None:
         return {**result, "answer": NO_DATA, "mode": "unavailable"}
     state, notices = _official_region(index, state)

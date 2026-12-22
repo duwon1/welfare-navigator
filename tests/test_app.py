@@ -62,7 +62,7 @@ class StartTests(unittest.TestCase):
         chatbot._gov = None
         self.assertFalse(self.start(fetched=1, GROQ_API_KEY="k")[1])
 
-    def test_runs_without_demo_code(self):
+    def test_pc_run_is_not_public(self):
         self.start(GROQ_API_KEY="k")
         self.assertFalse(server.limits.is_public())
 
@@ -89,7 +89,6 @@ class RouteTests(unittest.TestCase):
 class PublicSiteTests(unittest.TestCase):
     """공개 주소(Vercel)에서의 동작."""
     PRIVACY = "입력한 내용은 AI 업체로 전송됩니다. 주민등록번호 같은 개인정보는 넣지 마세요."
-    NOTICE = "이 서비스는 AI와 대화하며 혜택을 찾아요. 체험 링크로 들어오면 바로 써 볼 수 있어요."
 
     def setUp(self):
         self.client = server.app.test_client()
@@ -100,8 +99,7 @@ class PublicSiteTests(unittest.TestCase):
 
     @contextmanager
     def _env(self, local=False, **values):
-        clean = {k: v for k, v in os.environ.items() if k != "DEMO_CODE"}
-        with mock.patch.dict(os.environ, {**clean, **values}, clear=True), \
+        with mock.patch.dict(os.environ, values), \
              mock.patch.object(server.limits, "_local", local):
             yield
 
@@ -111,26 +109,14 @@ class PublicSiteTests(unittest.TestCase):
             res = self.client.post("/api/chat", json={"message": "월세"}, headers=headers or {})
         return res, ans
 
-    def test_site_is_treated_as_public_unless_started_on_pc(self):
-        with mock.patch.dict(os.environ, {}, clear=True):      # VERCEL 변수가 없어도 AI가 열리면 안 된다
-            self.assertIs(self._ask()[1].call_args.kwargs["use_ai"], False)
-
-    def test_only_the_right_code_opens_ai(self):
-        with self._env(DEMO_CODE="abc"):
-            for code, expected in (("abc", True), ("wrong", False), (None, False)):
-                with self.subTest(code=code):
-                    res, ans = self._ask({"X-Demo-Code": code} if code else None)
-                    self.assertIs(ans.call_args.kwargs["use_ai"], expected)
-                    self.assertIs(res.get_json()["ai_open"], expected)
-                    self.assertNotIn("abc", res.get_data(as_text=True))
-
-    def test_code_may_contain_any_characters(self):
-        from urllib.parse import quote
-        with self._env(DEMO_CODE="가 나&+%"):     # 브라우저는 encodeURIComponent로 보낸다
-            self.assertTrue(self._ask({"X-Demo-Code": quote("가 나&+%")})[1].call_args.kwargs["use_ai"])
+    def test_anyone_can_use_ai_on_the_public_site(self):
+        chatbot._gov = chatbot.gov.GovIndex([], "2026-12-22")
+        with self._env(), mock.patch.object(chatbot.llm, "chat", side_effect=chatbot.llm.LLMUnavailable("x")) as ai:
+            self.client.post("/api/chat", json={"message": "등록금이 부담돼요"})
+        ai.assert_called()
 
     def test_total_tokens_are_not_public(self):
-        with self._env(DEMO_CODE="abc"):
+        with self._env():
             self.assertNotIn("total_tokens", self._ask()[0].get_json())
             self.assertNotIn("사용 토큰", self.client.get("/").get_data(as_text=True))
         with self._env(local=True):
@@ -168,11 +154,9 @@ class PublicSiteTests(unittest.TestCase):
         html = self.client.get("/").get_data(as_text=True)
         self.assertLess(html.index('"job_seeking"'), html.index('"business"'))
 
-    def test_demo_notice_only_on_public_site(self):
+    def test_page_does_not_ask_for_a_demo_link(self):
         with self._env():
-            self.assertIn(self.NOTICE, self.client.get("/").get_data(as_text=True))
-        with self._env(local=True):
-            self.assertNotIn(self.NOTICE, self.client.get("/").get_data(as_text=True))
+            self.assertNotIn("체험 링크", self.client.get("/").get_data(as_text=True))
 
     def test_search_engines_are_told_to_stay_out(self):
         self.assertEqual(self.client.get("/").headers["X-Robots-Tag"], "noindex")

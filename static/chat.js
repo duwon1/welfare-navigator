@@ -2,24 +2,13 @@
    버튼·조건 수정·더 보기는 message 없이 보낸다. 더 보기는 AI를 쓰지 않는다. */
 const $ = id => document.getElementById(id);
 const CONFIG = JSON.parse($('config').textContent);      // 대상, 지역, 조건 이름 (서버가 넣어 준다)
-const messagesEl = $('messages'), resultsEl = $('results'), input = $('input'), sendBtn = $('send'), statusEl = $('status'), demoNote = $('demoNote');
+const messagesEl = $('messages'), resultsEl = $('results'), input = $('input'), sendBtn = $('send'), statusEl = $('status');
 const EMPTY = { target: 'me', region: null, age: null, status: {}, income: null, topic: '', terms: [], names: [], need: '', skipped: [], asked: 0 };
 const INCOME = ['50% 이하', '51~75%', '76~100%', '101~200%', '200% 초과'];
 const ERROR_TEXT = '문제가 생겼어요. 잠시 후 다시 시도해 주세요.';
 const TOO_MANY_TEXT = '요청이 너무 많아요. 잠시 후 다시 시도해 주세요.';
 
 let state = { ...EMPTY }, asked = null, shown = [], busy = false;
-
-/* 체험 링크(주소 끝 #demo=코드)로 들어오면 코드를 이 탭에만 기억하고 주소창에서 지운다 */
-let demoCode = '';
-try { demoCode = sessionStorage.getItem('demoCode') || ''; } catch (e) { /* 저장소를 막아 둔 브라우저 */ }
-const fromLink = new URLSearchParams(location.hash.slice(1)).get('demo');
-if (fromLink) {
-  demoCode = fromLink;
-  try { sessionStorage.setItem('demoCode', demoCode); } catch (e) { /* 이번 화면에서만 쓴다 */ }
-  window.history.replaceState(null, '', location.pathname);
-}
-if (demoNote) demoNote.hidden = !!demoCode;
 
 /* ---------- 작은 도구 ---------- */
 function el(tag, cls, text) {
@@ -292,7 +281,7 @@ async function request(body) {
   try {
     const res = await fetch('/api/chat', {
       method: 'POST', body: JSON.stringify(body),
-      headers: { 'Content-Type': 'application/json', 'X-Demo-Code': encodeURIComponent(demoCode) },
+      headers: { 'Content-Type': 'application/json' },
     });
     const data = await res.json();
     if (!res.ok) {                                       // Vercel 방화벽이 막으면 error가 문장이 아니라 객체로 온다
@@ -300,8 +289,7 @@ async function request(body) {
       return { mode: 'unavailable', answer, retry: true };
     }
     if (statusEl) statusEl.textContent = statusEl.dataset.label + data.total_tokens;
-    if (demoNote) demoNote.hidden = data.ai_open;        // 코드가 틀렸으면 안내를 다시 보여 준다
-    return { ...data, retry: data.ai_open };
+    return { ...data, retry: true };
   } catch (e) {
     return { mode: 'unavailable', answer: ERROR_TEXT, retry: true };
   } finally {
