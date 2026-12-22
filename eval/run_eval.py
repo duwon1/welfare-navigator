@@ -8,6 +8,7 @@
 """
 import json
 import os
+import re
 import statistics
 import subprocess
 import sys
@@ -27,6 +28,7 @@ import understand  # noqa: E402
 FIELDS = ("target", "region", "age", "status", "income")
 WORK = ("job_seeking", "employee", "college", "pre_founder", "business")
 WAITS = (15, 30, 60, 60, 60)          # 무료 한도는 1분 단위라 기다렸다가 다시 부른다
+BUSY_WAITS = (120,) * 10              # 서버가 붐비면(503, 시간 초과) 풀릴 때까지 더 기다린다
 models: dict[str, int] = {}
 waited = 0.0                          # 한도 때문에 기다린 시간. 답이 걸린 시간에서 뺀다
 seconds: dict[str, list[float]] = {"message": [], "button": []}
@@ -44,7 +46,7 @@ def as_far_as_possible(solve, cases: list[dict]) -> list[dict]:
         try:
             rows.append(solve(case))
         except OutOfQuota:
-            print(f"한도가 끝나 {len(rows)} / {len(cases)}개에서 멈춤")
+            print(f"AI가 답하지 않아 {len(rows)} / {len(cases)}개에서 멈춤")
             break
     return rows
 
@@ -56,7 +58,7 @@ def pause(sec: float) -> None:
 
 
 def patient_chat(messages, **kwargs):
-    for wait in (*WAITS, None):
+    for turn, wait in enumerate((*WAITS, *BUSY_WAITS, None)):
         try:
             text, tokens, model = _real_chat(messages, **kwargs)
             models[model] = models.get(model, 0) + 1
@@ -64,8 +66,9 @@ def patient_chat(messages, **kwargs):
             return text, tokens, model
         except llm.LLMUnavailable as e:
             print("AI 실패:", e, flush=True)
-            if wait is None:
-                raise OutOfQuota from None      # 하루 한도가 끝났다 → 지금까지 한 것만 저장한다
+            busy = re.search(r" 5\d\d|Timeout|URLError", str(e))
+            if wait is None or (turn >= len(WAITS) and not busy):
+                raise OutOfQuota from None      # 하루 한도가 끝났거나 너무 오래 붐빈다 → 지금까지 한 것만 저장한다
             pause(wait)
 
 
@@ -133,6 +136,7 @@ import json, sys
 sys.path[:0] = [sys.argv[1], sys.argv[1] + "/eval"]
 import run_eval, limits, llm
 llm.chat, limits.DEFAULT_DAILY_LIMIT = run_eval.patient_chat, 10_000
+run_eval.WAITS += (120,) * 10      # 새 버전과 같은 만큼 기다린다
 rows = run_eval.as_far_as_possible(run_eval.run_new, json.load(open(sys.argv[2], encoding="utf-8")))
 print(json.dumps({"shown": {r["id"]: r["last"]["hits"] for r in rows}, "retries": run_eval.retries}))
 """
