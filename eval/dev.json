@@ -509,7 +509,10 @@
   "message": "지역은 지워줘",
   "before": {
    "target": "me",
-   "region": null,
+   "region": [
+    "인천광역시",
+    ""
+   ],
    "age": [
     33,
     33
