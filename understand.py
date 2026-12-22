@@ -12,7 +12,11 @@ MAX_TOKENS = 1500      # 생각하는 데 쓰는 토큰까지 들어간다
 
 PROMPT = """너는 복지 혜택 챗봇에서 사용자의 말을 조건으로 정리하는 도우미다. 정해진 칸을 모두 채운 JSON으로 답한다.
 
-각 조건 칸에는 이번 말에서 새로 알게 되거나 바뀐 사실만 {"value": 값, "quote": 근거}로 넣고, 없으면 null을 넣는다. quote는 이번 말에 있는 글자를 그대로 옮긴다. 칸마다 이번 말에 해당하는 내용이 있는지 하나씩 확인한다.
+먼저 무엇을 도와 달라는 말인지 적는다.
+- topic: 이번 말에서 필요로 하는 도움, 묻는 제도, 겪는 어려움을 짧은 명사로 ("보청기 값이 비싸요" → "보청기 구입비", "문화누리카드가 뭐예요?" → "문화누리카드"). 나이·지역 같은 조건만 말했거나 직전 질문에 짧게 답했거나 인사일 때만 "없음"
+- terms: topic을 공공기관이 쓰는 말로 바꾼 낱말 최대 3개. topic이 "없음"이면 빈 목록
+
+그다음 조건을 적는다. 각 조건 칸에는 이번 말에서 새로 알게 되거나 바뀐 사실만 {"value": 값, "quote": 근거}로 넣고, 없으면 null을 넣는다. quote는 이번 말에 있는 글자를 그대로 옮긴다. 칸마다 이번 말에 해당하는 내용이 있는지 하나씩 확인한다.
 
 - target: 혜택을 받을 사람. me(본인) parent(부모, 배우자의 부모) child(자녀) spouse(배우자) family(조부모·형제 등 다른 가족). 다른 사람의 이야기를 꺼내면 반드시 채운다. 여러 사람이 나오면 혜택을 찾아 달라고 한 사람이다.
 - 나머지 조건은 모두 target의 사실이다. 말하는 사람이나 다른 가족, 친구의 사실은 넣지 않는다.
@@ -36,8 +40,6 @@ PROMPT = """너는 복지 혜택 챗봇에서 사용자의 말을 조건으로 �
 - multicultural: 다문화가족
 - defector: 북한이탈주민
 - remove: 사용자가 빼 달라고 한 조건 이름들. 없으면 빈 목록
-- topic: 필요한 도움이나 겪는 어려움을 짧은 명사로 ("보청기 값이 비싸요" → "보청기 구입비"). 어려움, 원하는 것, 제도 이름이나 제도에 대한 질문, 임신·출산·실직·구직 같은 큰일이 조금이라도 나오면 반드시 채운다. 나이·지역 같은 조건만 말했거나 질문에 짧게 답했으면 null
-- terms: topic을 공공기관이 쓰는 말로 바꾼 낱말 최대 3개. topic이 null이면 빈 목록
 - intent: [화면의 혜택]이 있고 그 혜택의 신청 방법·서류·금액을 물으면 detail, 인사나 복지와 무관한 말이면 other, 그 밖에는 모두 search
 
 규칙
@@ -64,12 +66,14 @@ def _fact(value: dict) -> dict:
 _NUMBER = {"type": "integer"}
 FACTS = {"region": {"type": "string"}, "age": _object({"low": _NUMBER, "high": _NUMBER}), "income": _NUMBER,
          **{name: {"type": "boolean"} for name in conditions.STATUS}}
+# 찾는 것을 따로 말하지 않아도 상황 자체가 찾는 것인 경우
+SITUATION_TOPICS = {"job_seeking": "취업", "pregnant": "임신", "newborn": "출산", "pre_founder": "창업"}
 SCHEMA = _object({
+    "topic": {"type": "string"},
+    "terms": {"type": "array", "items": {"type": "string"}},
     "target": _fact({"type": "string", "enum": list(conditions.TARGETS)}),
     **{name: _fact(value) for name, value in FACTS.items()},
     "remove": {"type": "array", "items": {"type": "string", "enum": list(FACTS)}},
-    "topic": {"type": ["string", "null"]},
-    "terms": {"type": "array", "items": {"type": "string"}},
     "intent": {"type": "string", "enum": ["search", "detail", "other"]},
 })
 
@@ -174,8 +178,11 @@ def parse(index, message: str, state: dict, asked: str | None, chat, shown: bool
         else:
             new = changed
     topic = reply.get("topic")
-    if isinstance(topic, str) and topic.strip():
+    if isinstance(topic, str) and topic.strip(" .") not in ("", "없음"):
         new = {**new, "topic": topic, "terms": _list(reply.get("terms"))}
+    elif not new["topic"]:
+        found = [topic for name, topic in SITUATION_TOPICS.items() if new["status"].get(name)]
+        new = {**new, "topic": found[0] if found else ""}
     new = conditions.clean_state(new)
     if reply.get("intent") == "other" and new == state:
         return Update(state, "other", tokens=tokens)

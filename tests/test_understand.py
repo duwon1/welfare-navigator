@@ -125,6 +125,18 @@ class ParseTests(unittest.TestCase):
                 update = self.parse("부천 28살", reply, before)
                 self.assertEqual((update.state, update.intent), (before, "unclear"))
 
+    def test_none_word_is_not_a_topic(self):
+        for word in ("없음", "", " 없음. "):
+            self.assertEqual(self.parse("28살이요", {"topic": word, "set": [fact("age", [28, 28], "28살")]}, state(topic="월세")).state["topic"], "월세")
+
+    def test_situation_itself_becomes_the_topic(self):
+        for name, topic in (("job_seeking", "취업"), ("pregnant", "임신"), ("newborn", "출산"), ("pre_founder", "창업")):
+            with self.subTest(name=name):
+                self.assertEqual(self.parse("그래요", {"topic": "없음", "set": [fact(name, True, "그래요")]}).state["topic"], topic)
+        kept = self.parse("구직 중이에요", {"topic": "없음", "set": [fact("job_seeking", True, "구직 중")]}, state(topic="월세"))
+        self.assertEqual(kept.state["topic"], "월세")
+        self.assertEqual(self.parse("직장인이에요", {"topic": "없음", "set": [fact("employee", True, "직장인")]}).state["topic"], "")
+
     def test_unavailable_ai_is_reported(self):
         with self.assertRaises(llm.LLMUnavailable):
             self.parse("부천 28살", llm.LLMUnavailable("한도"))
