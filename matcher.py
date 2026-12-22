@@ -2,14 +2,15 @@
 from dataclasses import dataclass
 
 import conditions
-from gov import LOCAL_TYPES, SIDO_TYPES
 
 MIN_SCORE, MIN_COVERAGE = 8.0, 0.5       # 이보다 낮으면 우연히 글자만 겹친 것으로 보고 버린다
 FULL_COVERAGE = 0.99                     # '월세'처럼 짧은 말은 점수가 낮아도 모두 맞으면 인정한다
 TERM_WEIGHT = 0.5                        # AI가 바꿔 준 말은 사용자가 한 말의 절반만 믿는다
-MATCH_BONUS = {"region": 4.0, "age": 2.0}
+MATCH_BONUS = {"region": 3.0, "age": 2.0}
+WIDE_AGE, WIDE_AGE_BONUS = 60, 0.5        # 18세 이상처럼 넓은 나이는 콕 집은 대상이 아니다
 STATUS_BONUS = 3.0
-UNKNOWN_REGION_PENALTY = 4.0             # 지역을 모를 때는 전국 혜택을 먼저 보여 준다
+UNKNOWN_REGION_PENALTY = 4.0             # 내 지역인지 모르면 전국 혜택을 먼저 보여 준다
+OTHER_GROUP_PENALTY = 2.5                # 말하지 않은 특정 대상(장애인, 농업인 등)의 혜택은 뒤로
 
 
 @dataclass(frozen=True)
@@ -17,6 +18,14 @@ class Hit:
     idx: int
     score: float
     judged: dict[str, str]
+
+
+def _bonus(name: str, item: dict) -> float:
+    if name == "age":
+        low, high = item["cond"]["age"]
+        if high - low > WIDE_AGE:
+            return WIDE_AGE_BONUS
+    return MATCH_BONUS.get(name, STATUS_BONUS)
 
 
 def content_scores(index, state: dict) -> dict[int, float]:
@@ -43,9 +52,11 @@ def rank(index, state: dict, content: dict[int, float] | None = None) -> list[Hi
         matches = [name for name, result in judged.items() if result == "match"]
         if not has_topic and not matches:
             continue
-        score += sum(MATCH_BONUS.get(name, STATUS_BONUS) for name in matches)
-        if not state["region"] and item["org_type"] in LOCAL_TYPES | SIDO_TYPES:
+        score += sum(_bonus(name, item) for name in matches)
+        if conditions.is_regional(item) and judged.get("region", "unknown") == "unknown":
             score -= UNKNOWN_REGION_PENALTY
+        if conditions.is_for_unmentioned_group(item, state):
+            score -= OTHER_GROUP_PENALTY
         score += min(item["views"], 200_000) / 200_000      # 비슷하면 많이 찾는 혜택을 먼저
         hits.append(Hit(idx, score, judged))
     hits.sort(key=lambda h: (-h.score, h.idx))

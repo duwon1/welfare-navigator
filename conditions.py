@@ -39,6 +39,8 @@ GROUPS = {
     "business": {"JA1101", "JA1102", "JA1103"},
 }
 ANYONE = {"JA0322", "JA0410"}            # '해당사항없음' = 이 묶음의 조건을 따지지 않는 혜택
+# 봇이 먼저 물어보는 흔한 조건. 말하지 않았어도 해당할 수 있으니 특정한 사람만의 혜택으로 보지 않는다
+COMMON = {STATUS[name][0] for name in ("job_seeking", "employee", "college", "single_household", "no_house", "many_children")}
 INCOME_CODES = ["JA0201", "JA0202", "JA0203", "JA0204", "JA0205"]
 QUESTION_FIELDS = {"topic", "region", "age", "work", "birth", "single_household", "no_house", "many_children"}
 MAX_TOPIC, MAX_TERMS, MAX_WORD = 100, 3, 20
@@ -96,10 +98,15 @@ def judge_age(item: dict, state: dict) -> str:
 
 
 def judge_region(item: dict, state: dict) -> str:
-    if item["org_type"] not in LOCAL_TYPES | SIDO_TYPES:
-        return "open"
-    sido, _, sigungu = item["org"].partition(" ")
     mine_sido, mine_sigungu = state["region"]
+    if item["org_type"] not in LOCAL_TYPES | SIDO_TYPES:
+        places = item.get("places")
+        if not places:
+            return "open"
+        # 기관 이름으로 짐작한 지역이라 틀릴 수 있다 → 맞지 않아도 빼지 않고 확인 필요로 둔다
+        near = any(SIDO_ALIASES.get(p) == mine_sido or (mine_sigungu and mine_sigungu.startswith(p)) for p in places)
+        return "match" if near else "unknown"
+    sido, _, sigungu = item["org"].partition(" ")
     if sido != mine_sido:
         return "mismatch"
     if not sigungu:
@@ -127,6 +134,17 @@ def judge_income(item: dict, state: dict) -> str:
     if len(targets) == len(INCOME_CODES):
         return "open"
     return "match" if INCOME_CODES[state["income"] - 1] in targets else "unknown"
+
+
+def is_regional(item: dict) -> bool:
+    return item["org_type"] in LOCAL_TYPES | SIDO_TYPES or bool(item.get("places"))
+
+
+def is_for_unmentioned_group(item: dict, state: dict) -> bool:
+    """장애인, 농업인처럼 특정한 사람만 받는 혜택인데 사용자가 그렇다고 말하지 않았는가?"""
+    flags = set((item.get("cond") or {}).get("flags") or ())
+    yes = {STATUS[name][0] for name, answer in state["status"].items() if answer}
+    return any((targets := flags & GROUPS[group]) and not targets & (ANYONE | COMMON | yes) for group in ("life", "home"))
 
 
 def judge(item: dict, state: dict) -> dict[str, str]:

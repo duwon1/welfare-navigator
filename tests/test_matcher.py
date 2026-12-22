@@ -1,7 +1,10 @@
 """거르기·순위와 다음 질문 고르기 테스트. 작은 혜택 목록을 직접 만들어 쓴다."""
+import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -65,6 +68,47 @@ class RankTests(unittest.TestCase):
         index = gov.GovIndex([item("실업급여 안내"), item("해고 상담 안내"), *FILLER])
         self.assertEqual(names(index, state(topic="해고 상담", terms=["실업급여"])), ["해고 상담 안내", "실업급여 안내"])
 
+    def test_regional_institution_is_not_treated_as_national(self):
+        index = gov.GovIndex([item("월세 지원 도립", org="경기도의료원", org_type="공공기관", views=200000), item("월세 지원 전국"),
+                              local("부천 카드", "경기도 부천시"), *FILLER])
+        self.assertEqual(names(index, state(topic="월세"))[0], "월세 지원 전국")
+        self.assertEqual(names(index, state(topic="월세", region=["경기도", ""]))[0], "월세 지원 도립")
+        busan = state(topic="월세", region=["부산광역시", ""])
+        self.assertEqual(names(index, busan), ["월세 지원 전국", "월세 지원 도립"])       # 이름만으로는 확실하지 않아 빼지 않는다
+        self.assertEqual(matcher.rank(index, busan)[1].judged["region"], "unknown")
+
+    def test_wide_age_range_counts_less_than_a_targeted_one(self):
+        index = gov.GovIndex([item("월세 지원 가", age=(18, 120), views=100000), item("월세 지원 나", age=(19, 34)), *FILLER])
+        self.assertEqual(names(index, state(topic="월세", age=[28, 28])), ["월세 지원 나", "월세 지원 가"])
+
+    def test_benefit_for_an_unmentioned_group_goes_down(self):
+        index = gov.GovIndex([item("월세 지원 장애", flags=["JA0328"], views=200000), item("월세 지원 일반"), *FILLER])
+        self.assertEqual(names(index, state(topic="월세")), ["월세 지원 일반", "월세 지원 장애"])
+        self.assertEqual(names(index, state(topic="월세", status={"disabled": True}))[0], "월세 지원 장애")
+
+    def test_common_conditions_are_not_pushed_down(self):
+        index = gov.GovIndex([item("월세 지원 무주택", flags=["JA0412"], views=200000), item("월세 지원 일반"), *FILLER])
+        self.assertEqual(names(index, state(topic="월세"))[0], "월세 지원 무주택")
+
+
+class DuplicateTests(unittest.TestCase):
+    def load(self, gov24, bokjiro):
+        with tempfile.TemporaryDirectory() as folder:
+            paths = Path(folder) / "g.json", Path(folder) / "b.json"
+            for path, items in zip(paths, (gov24, bokjiro)):
+                path.write_text(json.dumps({"collected_at": "2026-12-22", "items": items}), encoding="utf-8")
+            with mock.patch.object(gov, "DATA_PATH", paths[0]), mock.patch.object(gov, "BOKJIRO_PATH", paths[1]):
+                return [it["name"] for it in gov.load_index().items]
+
+    def test_same_benefit_in_both_sources_is_kept_once(self):
+        self.assertEqual(self.load([item("청년월세 지원", org="국토교통부")],
+                                   [item("청년월세 지원사업", org="국토교통부 청년주거정책과")]), ["청년월세 지원"])
+
+    def test_different_benefits_are_kept(self):
+        kept = self.load([item("조손가정 학습 지원"), item("조손가정 학습지원사업", age=(0, 12)), local("월세 지원", "경기도 부천시")],
+                         [local("월세 지원", "경기도 성남시")])
+        self.assertEqual(len(kept), 4)
+
 
 class QuestionTests(unittest.TestCase):
     def ages(self, word="월세"):
@@ -89,6 +133,11 @@ class QuestionTests(unittest.TestCase):
         items += [item(f"월세 지원 직장 {i}", flags=["JA0326"]) for i in range(10)]
         q = questions.choose(gov.GovIndex(items + FILLER), state(topic="월세"))
         self.assertEqual(q.field, "work")
+
+    def test_topic_buttons_also_search_each_word(self):
+        index = gov.GovIndex([item("육아휴직 급여"), item("출산 축하금"), item("임신 검진 지원"), *FILLER])
+        birth = next(o for o in questions.OPTIONS["topic"] if "출산" in o["label"])
+        self.assertEqual(set(names(index, questions.apply(state(), birth["set"]))), {"육아휴직 급여", "출산 축하금", "임신 검진 지원"})
 
     def test_never_repeats_skipped_or_known(self):
         index = gov.GovIndex(self.ages() + FILLER)

@@ -80,6 +80,8 @@ class GovIndex:
             set(place_re.findall(it["org"])) if it["org_type"] not in LOCAL_TYPES | SIDO_TYPES else set()
             for it in items
         ]
+        for it, found in zip(items, self._places):
+            it["places"] = sorted(found)          # 이름에 지역이 든 기관 (예: 경기도의료원 → 경기)
 
         self.n = len(items)
         self.avgdl = sum(self.doc_len) / max(self.n, 1)
@@ -186,12 +188,20 @@ def _key(it: dict) -> str:
     return re.sub(r"\s+", "", it["name"]) + "|" + re.sub(r"\s+", "", it["org"])
 
 
+def _loose_key(it: dict) -> str:
+    """정부24와 복지로에 조금 다르게 적힌 같은 혜택을 찾는 열쇠. '사업'으로 끝나는 말과 중앙부처의 과 이름은 무시한다."""
+    name = re.sub(r"사업$", "", re.sub(r"[\s()·ㆍ,-]", "", it["name"]))
+    org = it["org"].split()[0] if it["org_type"] == "중앙행정기관" and it["org"] else it["org"].replace(" ", "")
+    return f"{name}|{org}"
+
+
 def load_index() -> "GovIndex | None":
     """정부24(공공서비스 API) + 복지로 목록 API 수집본을 합쳐 색인한다. 같은 혜택(이름+기관)은 한 번만 넣는다.
     수집 파일이 없으면 None (그 경우 챗봇은 기본 샘플 데이터만 쓴다)."""
     if not DATA_PATH.exists() and not BOKJIRO_PATH.exists():
         return None
     items, seen, date = [], set(), ""
+    from_gov24 = set()
     for path, source in ((DATA_PATH, "정부24"), (BOKJIRO_PATH, "복지로")):   # 설명이 자세한 정부24를 우선
         if not path.exists():
             continue
@@ -199,8 +209,10 @@ def load_index() -> "GovIndex | None":
         date = date or data.get("collected_at", "")
         for it in data["items"]:
             k = _key(it)
-            if k in seen:
+            if k in seen or (source == "복지로" and _loose_key(it) in from_gov24):
                 continue
+            if source == "정부24":
+                from_gov24.add(_loose_key(it))
             seen.add(k)
             it.setdefault("source", source)
             items.append(it)
