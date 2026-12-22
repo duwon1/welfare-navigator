@@ -6,7 +6,6 @@ import os
 import threading
 import time
 from collections import defaultdict, deque
-from urllib.parse import unquote
 
 from dotenv import load_dotenv
 from flask import Flask, jsonify, render_template, request
@@ -80,8 +79,7 @@ def chat():
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         return jsonify({"error": "잘못된 요청입니다."}), 400
-    ai_open = limits.ai_allowed(unquote(request.headers.get("X-Demo-Code", "")))
-    result = {**chatbot.turn(data, use_ai=ai_open), "ai_open": ai_open}
+    result = chatbot.turn(data)
     with _token_lock:
         total_tokens += result.get("tokens", 0)
         if not limits.is_public():
