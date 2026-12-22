@@ -82,13 +82,8 @@ def chat():
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         return jsonify({"error": "잘못된 요청입니다."}), 400
-    message = data.get("message", "")
-    history = data.get("history", [])
-    if not isinstance(message, str) or not isinstance(history, list):
-        return jsonify({"error": "잘못된 요청입니다."}), 400
-
     ai_open = limits.ai_allowed(unquote(request.headers.get("X-Demo-Code", "")))
-    result = {**chatbot.answer(message, history, use_ai=ai_open), "ai_open": ai_open}
+    result = {**chatbot.turn(data, use_ai=ai_open), "ai_open": ai_open}
     with _token_lock:
         total_tokens += result.get("tokens", 0)
         if not limits.is_public():

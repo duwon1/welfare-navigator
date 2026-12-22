@@ -134,9 +134,9 @@ class RouteTests(unittest.TestCase):
         self.assertEqual(self.client.post("/api/collect").status_code, 404)
 
     def test_key_headers_are_ignored(self):
-        with mock.patch.object(server.chatbot, "answer", return_value={"answer": "ok", "mode": "ai", "tokens": 0, "sources": []}) as ans:
+        with mock.patch.object(server.chatbot, "turn", return_value={"answer": "ok", "mode": "ai", "tokens": 0}) as ans:
             self.client.post("/api/chat", json={"message": "안녕"}, headers={"X-Groq-Key": "abc"})
-        self.assertEqual(ans.call_args.args, ("안녕", []))   # 키는 넘기지 않는다
+        self.assertEqual(ans.call_args.args, ({"message": "안녕"},))   # 키는 넘기지 않는다
 
 
 class PublicSiteTests(unittest.TestCase):
@@ -159,8 +159,8 @@ class PublicSiteTests(unittest.TestCase):
             yield
 
     def _ask(self, headers=None):
-        reply = {"answer": "ok", "mode": "ai", "tokens": 3, "sources": []}
-        with mock.patch.object(server.chatbot, "answer", return_value=reply) as ans:
+        reply = {"answer": "ok", "mode": "ai", "tokens": 3}
+        with mock.patch.object(server.chatbot, "turn", return_value=reply) as ans:
             res = self.client.post("/api/chat", json={"message": "월세"}, headers=headers or {})
         return res, ans
 

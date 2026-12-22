@@ -9,12 +9,16 @@ from dataclasses import dataclass, field
 import conditions
 import gov
 import llm
+from search import load_benefits, search
 
 MAX_TOKENS = 700
 YES_RE = re.compile(r"^(네|넵|넹|예|응|어|맞아요?|그래요?|있어요?)[\s.,!~]*$")
 NO_RE = re.compile(r"^(아니요?|아뇨|아니에요|아닙니다|없어요?)[\s.,!~]*$")
 AGE_RE = re.compile(r"(\d{1,3})\s*(?:살|세)(?!대)")
 DECADE_RE = re.compile(r"([1-9])0\s*대")
+# AI 없이 찾는 내용을 뽑을 때: 낱말 끝의 조사를 떼고, 심정이나 부탁을 나타내는 낱말은 뺀다
+PARTICLE_RE = re.compile(r"(?<=[가-힣]{2})(이랑|에서|으로|부터|까지|이|가|을|를|은|는|에|의|도|로|랑|와|과|만)$")
+NOT_TOPIC_RE = re.compile(r"^(부담|걱정|필요|비싸|비싼|힘들|힘든|어려|많이|너무|자꾸|나와|나오|도와|도움|찾|구하|알아보|싶|있|없|주는|되나|돼|해요|하는|하려)")
 
 PROMPT = """너는 복지 혜택 챗봇에서 사용자의 말을 조건으로 정리하는 도우미다. JSON 하나만 답한다.
 
@@ -82,7 +86,7 @@ def _change_target(state: dict, target: str) -> dict:
     return conditions.clean_state({"target": target, "region": state["region"], "topic": state["topic"], "terms": state["terms"]})
 
 
-def _without(state: dict, name: str) -> dict:
+def without(state: dict, name: str) -> dict:
     if name in ("region", "age", "income"):
         return {**state, name: None}
     return {**state, "status": {k: v for k, v in state["status"].items() if k != name}}
@@ -127,7 +131,7 @@ def parse(index, message: str, state: dict, asked: str | None, chat) -> Update:
             new = _change_target(state, target["value"])
     for name in _list(reply.get("remove")):
         if isinstance(name, str):
-            new = _without(new, name)
+            new = without(new, name)
     for entry in _list(reply.get("set")):
         if not isinstance(entry, dict) or not isinstance(entry.get("field"), str):
             continue
@@ -142,6 +146,21 @@ def parse(index, message: str, state: dict, asked: str | None, chat) -> Update:
     return Update(conditions.clean_state(new), "search", dropped, tokens)
 
 
+# 스스로를 가리키는 게 분명한 말만 읽는다 ("대학생 지원이 뭐예요"는 자기 이야기가 아니다)
+SELF_RE = {"job_seeking": re.compile(r"취준생(이|인|입)"), "employee": re.compile(r"(직장인|회사원)(이|인|입)"),
+           "college": re.compile(r"대학생(이|인|입)")}
+PARENT_RE = re.compile(r"(어머니|아버지|부모님|어머님|아버님)(께서|이|가|은|는|의|도)?")
+MYSELF_RE = re.compile(r"저는|제가|나는|내가|저도")
+_samples = load_benefits()          # 직접 정리한 일상 표현 → 제도 이름 (첫만남이용권, 에너지바우처 등)
+
+ENDING_RE = re.compile(r"^(이|시)?(요|에요|예요|입니다|인데|인데요|이고|이야|어요|아요|었어요|았어요)$")     # 나이나 지역을 떼고 남은 말끝
+
+
+def _key_words(text: str) -> str:
+    words = [PARTICLE_RE.sub("", w) for w in re.findall(r"[0-9A-Za-z가-힣]+", text)]
+    return " ".join(w for w in words if len(w) >= 2 and not w.isdigit() and not NOT_TOPIC_RE.match(w) and not ENDING_RE.match(w))
+
+
 def parse_without_ai(index, message: str, state: dict, asked: str | None) -> Update:
     """AI 없이 확실한 것만 읽는다: 나이 하나, 지역, 네/아니요. 나머지는 찾는 내용으로 쓴다."""
     text, new = message.strip(), state
@@ -151,17 +170,26 @@ def parse_without_ai(index, message: str, state: dict, asked: str | None) -> Upd
     if asked == "age" and re.fullmatch(r"\d{1,3}", text):
         return Update(_with_fact(index, state, "age", [int(text)] * 2) or state)
 
+    if PARENT_RE.search(text) and not MYSELF_RE.search(text) and state["target"] != "parent":
+        new = _change_target(state, "parent")
     ages = [[int(a)] * 2 for a in AGE_RE.findall(text)] + [[int(d) * 10, int(d) * 10 + 9] for d in DECADE_RE.findall(text)]
     if len(ages) == 1:                                   # 둘 이상이면 누구 나이인지 알 수 없다
         new = _with_fact(index, new, "age", ages[0]) or new
     new = _with_fact(index, new, "region", text) or new
+    for name, pattern in SELF_RE.items():
+        if pattern.search(text):
+            new = {**new, "status": {**new["status"], name: True}}
 
-    rest = text
+    rest = PARENT_RE.sub(" ", text)
+    for pattern in SELF_RE.values():
+        rest = pattern.sub(" ", rest)
     for sido in gov.SIDO_ALIASES:
         rest = rest.replace(gov.SIDO_ALIASES[sido], " ").replace(sido, " ")
     for name in index.regions_in(text)[1]:
         rest = rest.replace(name, " ").replace(name[:-1], " ")
-    rest = re.sub(r"[\W_]+", "", gov._FILLER.sub(" ", DECADE_RE.sub(" ", AGE_RE.sub(" ", rest))))
-    if len(rest) >= 2 and answer is None and not re.fullmatch(r"\d+|이?에?요|입니다", rest):
-        new = {**new, "topic": text, "terms": []}
+    topic = _key_words(gov._FILLER.sub(" ", DECADE_RE.sub(" ", AGE_RE.sub(" ", rest))))
+    if answer is None:
+        terms = [b["name"].split(" (")[0] for b in search(text, _samples)]
+        if topic or terms:
+            new = {**new, "topic": topic or terms[0], "terms": terms}
     return Update(conditions.clean_state(new))
