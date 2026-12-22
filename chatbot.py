@@ -26,6 +26,7 @@ GREETING = "안녕하세요! 어떤 도움이 필요하신지 편하게 말씀�
 NEED_LINK = "이 서비스는 AI와 대화하며 혜택을 찾아요. 체험 링크로 들어오시면 바로 써 보실 수 있어요."
 NO_DATA = "혜택 자료를 아직 준비하지 못했어요. 잠시 후 다시 시도해 주세요."
 TRY_LATER = "지금은 AI를 쓸 수 없어요. 잠시 후 다시 시도해 주세요."
+USED_UP = "오늘 쓸 수 있는 AI 횟수를 다 썼어요. 내일 다시 찾아 주세요."
 SAY_AGAIN = "제가 잘 알아듣지 못했어요. 다시 한번 말씀해 주시겠어요?"
 SEE_CARD = "정확한 내용은 카드의 '자세히 보기'나 문의처에서 확인해 주세요."
 KEEP_GOING = "네, 더 찾고 싶은 혜택이 있으면 편하게 말씀해 주세요."
@@ -54,8 +55,12 @@ DETAIL_PROMPT = (
 _gov = gov.load_index()    # 공공데이터. 받아 둔 파일이 없으면 None
 
 
+class DailyLimitReached(llm.LLMUnavailable):
+    """오늘 쓸 수 있는 AI 횟수를 다 썼다."""
+
+
 def _ai_caller():
-    """이 대화에서 쓸 AI 호출 함수. 처음 부를 때 하루 횟수를 한 번만 쓰고, 쓸 수 없으면 LLMUnavailable을 낸다."""
+    """이 대화에서 쓸 AI 호출 함수. 처음 부를 때 하루 횟수를 한 번만 쓰고, 다 썼으면 DailyLimitReached를 낸다."""
     allowed = None
 
     def chat(messages: list[dict], **kwargs):
@@ -63,7 +68,7 @@ def _ai_caller():
         if allowed is None:
             allowed = limits.take_daily()
         if not allowed:
-            raise llm.LLMUnavailable("AI 사용 제한")
+            raise DailyLimitReached("하루 횟수를 다 썼다")
         return llm.chat(messages, **kwargs)
     return chat
 
@@ -221,9 +226,9 @@ def turn(data: dict, use_ai: bool = True) -> dict:
             result.update(hits=show(picked), tokens=tokens + pick.tokens, mode="ai")
         if not picked:
             result["others"] = show(ranked[:PAGE])
-    except llm.LLMUnavailable:                               # 조건은 그대로 돌려줘서 다시 시도할 수 있게 한다
+    except llm.LLMUnavailable as e:                          # 조건은 그대로 돌려줘서 다시 시도할 수 있게 한다
         return {**result, "state": before, "hits": [], "others": [], "total": 0, "question": None, "notices": [],
-                "answer": TRY_LATER, "mode": "unavailable"}
+                "answer": USED_UP if isinstance(e, DailyLimitReached) else TRY_LATER, "mode": "unavailable"}
     result["answer"] = spoken or _plain_answer(state, total, len(picked), result["loose"], result["relax"], asking)
     if result["mode"] == "ai":
         cache.put(key, result)

@@ -72,6 +72,13 @@ class TurnTests(TurnBase):
         with mock.patch.dict("os.environ", {"AI_DAILY_LIMIT": "1"}):
             self.assertFalse(limits.take_daily())
 
+    def test_used_up_daily_limit_says_tomorrow_not_later(self):
+        with mock.patch.dict("os.environ", {"AI_DAILY_LIMIT": "1"}):
+            limits.take_daily()
+            r = self.turn({"message": "월세"}, self.MONTHLY, picked(1))
+        self.assertEqual((r["mode"], r["answer"], self.ai.call_count), ("unavailable", chatbot.USED_UP, 0))
+        self.assertIn("내일", r["answer"])
+
     def test_only_picked_benefits_are_shown(self):
         r = self.turn({"message": "월세가 부담돼요"}, self.MONTHLY, picked(2, 1))
         self.assertEqual((len(r["hits"]), r["others"], r["total"], r["mode"]), (2, [], 13, "ai"))
