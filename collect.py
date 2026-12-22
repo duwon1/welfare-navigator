@@ -4,6 +4,7 @@
       python collect.py --strict (배포 빌드용. 일부라도 못 받으면 실패로 끝난다)
 필요: .env 의 DATA_GO_KR_KEY (공공데이터포털에서 발급한 일반 인증키)
 """
+import http.client
 import json
 import os
 import re
@@ -28,7 +29,9 @@ BOKJIRO_CENTRAL = "https://apis.data.go.kr/B554287/NationalWelfareInformationsV0
 BOKJIRO_LOCAL = "https://apis.data.go.kr/B554287/LocalGovernmentWelfareInformations/LcgvWelfarelist"
 BOKJIRO_ROWS = 500
 PER_PAGE = 1000
-RETRIES = 3
+RETRIES = 5
+# 다시 시도할 만한 오류. URLError·시간 초과·연결 끊김은 모두 OSError에 속한다
+NETWORK_ERRORS = (OSError, http.client.IncompleteRead, http.client.BadStatusLine)
 KST = timezone(timedelta(hours=9))   # 빌드 서버가 외국에 있어도 기준일은 한국 날짜로 적는다
 STRICT_MIN_RATIO = 0.9   # --strict 일 때 전체 건수의 이 비율보다 적게 받으면 실패로 본다
 
@@ -77,7 +80,7 @@ def fetch_page(key: str, page: int, url: str = BASE_URL) -> dict:
                 raise AuthError("인증키가 올바르지 않거나 활용신청이 승인되지 않았어요.") from None
             last_error = e
             time.sleep(attempt * 2)
-        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as e:
+        except (*NETWORK_ERRORS, json.JSONDecodeError) as e:
             last_error = e
             time.sleep(attempt * 2)
     # 키가 오류 메시지에 섞여 출력되지 않도록 원인만 알린다
@@ -115,7 +118,7 @@ def _xml_page(url: str) -> ET.Element:
             if root.findtext("resultCode") not in ("0", "00", None):
                 raise RuntimeError("API 오류 응답")
             return root
-        except (urllib.error.URLError, TimeoutError, ET.ParseError, RuntimeError) as e:
+        except (*NETWORK_ERRORS, ET.ParseError, RuntimeError) as e:
             last_error = e
             time.sleep(attempt * 2)
     raise RuntimeError(f"복지로 API 수집 실패: {type(last_error).__name__}")
