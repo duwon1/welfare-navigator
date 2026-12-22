@@ -1,4 +1,4 @@
-# 복지 혜택 찾기 챗봇 (261215_bucheon_chatbot_cdw)
+# 복지 혜택 찾기 챗봇
 
 > **빠른 시작:** `pip install -r requirements.txt` → `.env.example`을 `.env`로 복사해 키 입력(AI 키 1개 이상 + 공공데이터포털 키) → `python app.py`. 키가 없으면 서버가 시작되지 않고 빠진 키를 알려 줍니다.
 
@@ -28,7 +28,7 @@
 
 ## 파일 구성
 ```
-261215_bucheon_chatbot_cdw/
+welfare-navigator/
 ├─ app.py                # Flask 웹 서버 (/, /api/chat), 요청 제한, 필수 키 확인, 공공데이터 받기·하루 1회 갱신
 ├─ chatbot.py            # 질문 처리 흐름 (캐시 → 검색 → 되묻기 → AI 보조 선택 → AI 답변 → 대체 동작)
 ├─ search.py             # 샘플 혜택 키워드 검색
@@ -168,7 +168,7 @@ flowchart TD
 ## 실행 화면
 **PC** — 질문: "부천 사는 신혼부부인데 받을 수 있는 주거 지원 알려줘". 답변 아래에 혜택 카드(분야 태그, 담당부처, 신청방법·기한, 문의처, 자세히 보기)가 함께 나옵니다.
 
-![PC 실행 화면](https://raw.githubusercontent.com/duwon1/261215_bucheon_chatbot_cdw/HEAD/screenshots/screen.jpg?v=2)
+![PC 실행 화면](https://raw.githubusercontent.com/duwon1/welfare-navigator/HEAD/screenshots/screen.jpg?v=2)
 
 **휴대폰** — 질문: "서울 성동구 사는 청년인데 월세 지원 있어?". 화면이 길어서 두 장으로 나눴습니다. (왼쪽: 질문과 답변 시작, 오른쪽: 이어지는 혜택 카드)
 

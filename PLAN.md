@@ -17,9 +17,9 @@
 6. 한도 초과 시 안내 메시지와 함께 검색 결과만 제공
 
 ## 4. 파일 구성
-레포(폴더)명은 과제 양식에 맞춰 `261215_bucheon_chatbot_cdw` (날짜_bucheon_chatbot_이니셜).
+레포명은 `welfare-navigator` (과제 제출 때 이름은 `261215_bucheon_chatbot_cdw`).
 ```
-261215_bucheon_chatbot_cdw/
+welfare-navigator/
 ├─ app.py              # 웹 서버 (Flask), /api/chat, 필수 키 확인, 시작 시·하루 1회 공공데이터 갱신
 ├─ chatbot.py          # 질문 처리 흐름 (검색 → LLM → 대체 동작)
 ├─ search.py           # 샘플 혜택 검색 (키워드 점수 방식)
