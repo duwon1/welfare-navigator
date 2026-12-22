@@ -3,7 +3,9 @@ import re
 
 import cache
 import gov
+import limits
 import llm
+import privacy
 from search import load_benefits, search
 
 MAX_INPUT_CHARS = 300      # 입력 길이 제한
@@ -147,14 +149,14 @@ def _trim_history(history: list[dict]) -> list[dict]:
     return trimmed
 
 
-def _llm_pick(message: str, keys: dict | None = None) -> tuple[list[dict], int, bool]:
+def _llm_pick(message: str, chat) -> tuple[list[dict], int, bool]:
     """키워드로 못 찾았을 때 AI가 혜택 목록에서 번호를 골라 준다. (후보, 사용 토큰, 호출 성공 여부)"""
     messages = [
         {"role": "system", "content": PICK_PROMPT + _catalog},
         {"role": "user", "content": message},
     ]
     try:
-        text, tokens, _ = llm.chat(messages, max_tokens=PICK_MAX_TOKENS, keys=keys)
+        text, tokens, _ = chat(messages, max_tokens=PICK_MAX_TOKENS)
     except llm.LLMUnavailable:
         return [], 0, False
     match = re.search(r"\[[\d,\s]*\]", text or "")
@@ -167,9 +169,26 @@ def _llm_pick(message: str, keys: dict | None = None) -> tuple[list[dict], int, 
     return picked[:3], tokens, True
 
 
-def answer(message: str, history: list[dict], keys: dict | None = None) -> dict:
-    history = [m for m in history if isinstance(m, dict)]   # 이상한 항목(숫자, null 등)은 버린다
-    message = message.strip()[:MAX_INPUT_CHARS]
+def _ai_caller(keys: dict | None, use_ai: bool):
+    """이 대화에서 쓸 AI 호출 함수. 처음 부를 때 하루 횟수를 한 번만 쓰고, 쓸 수 없으면 LLMUnavailable을 낸다."""
+    allowed = None
+
+    def chat(messages: list[dict], **kwargs):
+        nonlocal allowed
+        if allowed is None:
+            allowed = use_ai and limits.take_daily()
+        if not allowed:
+            raise llm.LLMUnavailable("AI 사용 제한")
+        return llm.chat(messages, keys=keys, **kwargs)
+    return chat
+
+
+def answer(message: str, history: list[dict], keys: dict | None = None, use_ai: bool = True) -> dict:
+    # 이상한 항목(숫자, null 등)은 버리고, 주민등록번호는 어디에도 넘기기 전에 가린다
+    history = [{**m, "content": privacy.mask(m["content"])} if isinstance(m.get("content"), str) else m
+               for m in history if isinstance(m, dict)]
+    message = privacy.mask(message.strip())[:MAX_INPUT_CHARS]
+    chat = _ai_caller(keys, use_ai)
     if not message:
         return {"answer": "질문을 입력해 주세요.", "mode": "empty", "tokens": 0, "sources": []}
 
@@ -193,7 +212,7 @@ def answer(message: str, history: list[dict], keys: dict | None = None) -> dict:
 
     pick_ok = False
     if not hits:
-        hits, used_tokens, pick_ok = _llm_pick(message, keys)
+        hits, used_tokens, pick_ok = _llm_pick(message, chat)
 
     if not hits:
         result = {"answer": NOT_FOUND, "mode": "not-found", "tokens": used_tokens, "sources": []}
@@ -209,7 +228,7 @@ def answer(message: str, history: list[dict], keys: dict | None = None) -> dict:
     messages.append({"role": "user", "content": message})
 
     try:
-        text, tokens, model = llm.chat(messages, keys=keys)
+        text, tokens, model = chat(messages)
         result = {"answer": text.strip() + footer, "mode": "ai", "model": model,
                   "tokens": used_tokens + tokens, "sources": sources}
     except llm.LLMUnavailable:
