@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 596" width="1000" height="596">
+<style>text { font-family: 'Pretendard','Apple SD Gothic Neo','Malgun Gothic','Noto Sans KR','Noto Sans CJK KR',sans-serif; }</style>
+<defs><marker id="arrow" markerWidth="10" markerHeight="8" refX="8" refY="4" orient="auto" markerUnits="userSpaceOnUse"><polygon points="0 0, 10 4, 0 8" fill="#64748b"/></marker></defs>
+<rect x="0" y="0" width="1000" height="596" rx="0" fill="#ffffff"/>
+<rect x="24" y="150" width="952" height="166" rx="16" fill="#f5f8ff"/>
+<rect x="24" y="324" width="952" height="152" rx="16" fill="#f3f4f8"/>
+<text x="44" y="182" font-size="20" font-weight="700" fill="#2461ff" text-anchor="start">AI</text>
+<text x="44" y="358" font-size="20" font-weight="700" fill="#475569" text-anchor="start">코드</text>
+<path d="M 124.0 128 L 124.0 193" fill="none" stroke="#64748b" stroke-width="2.5" marker-end="url(#arrow)"/>
+<path d="M 204 248.0 L 312.0 248.0 L 312.0 353" fill="none" stroke="#64748b" stroke-width="2.5" marker-end="url(#arrow)"/>
+<path d="M 392 408.0 L 417 408.0" fill="none" stroke="#64748b" stroke-width="2.5" marker-end="url(#arrow)"/>
+<path d="M 500.0 356 L 500.0 248.0 L 605 248.0" fill="none" stroke="#64748b" stroke-width="2.5" marker-end="url(#arrow)"/>
+<path d="M 768 248.0 L 876.0 248.0 L 876.0 353" fill="none" stroke="#64748b" stroke-width="2.5" marker-end="url(#arrow)"/>
+<path d="M 876.0 460 L 876.0 509" fill="none" stroke="#64748b" stroke-width="2.5" marker-end="url(#arrow)"/>
+<rect x="44" y="196" width="160" height="104" rx="12" fill="#ffffff" stroke="#2461ff" stroke-width="2"/>
+<text x="124.0" y="230" font-size="18" font-weight="700" fill="#0f172a" text-anchor="middle">1. 알아듣기</text>
+<text x="124.0" y="257" font-size="15" font-weight="400" fill="#475569" text-anchor="middle">대상, 지역, 나이,</text>
+<text x="124.0" y="279" font-size="15" font-weight="400" fill="#475569" text-anchor="middle">필요한 것 정리</text>
+<rect x="232" y="356" width="160" height="104" rx="12" fill="#ffffff" stroke="#64748b" stroke-width="2"/>
+<text x="312.0" y="390" font-size="18" font-weight="700" fill="#0f172a" text-anchor="middle">2. 거르기</text>
+<text x="312.0" y="417" font-size="15" font-weight="400" fill="#475569" text-anchor="middle">안 맞는 혜택 빼고</text>
+<text x="312.0" y="439" font-size="15" font-weight="400" fill="#475569" text-anchor="middle">후보 20개 추리기</text>
+<rect x="420" y="356" width="160" height="104" rx="12" fill="#ffffff" stroke="#64748b" stroke-width="2"/>
+<text x="500.0" y="390" font-size="18" font-weight="700" fill="#0f172a" text-anchor="middle">3. 질문 정하기</text>
+<text x="500.0" y="417" font-size="15" font-weight="400" fill="#475569" text-anchor="middle">결과를 가장 많이</text>
+<text x="500.0" y="439" font-size="15" font-weight="400" fill="#475569" text-anchor="middle">바꾸는 질문 1개</text>
+<rect x="608" y="196" width="160" height="104" rx="12" fill="#ffffff" stroke="#2461ff" stroke-width="2"/>
+<text x="688.0" y="230" font-size="18" font-weight="700" fill="#0f172a" text-anchor="middle">4. 고르기</text>
+<text x="688.0" y="257" font-size="15" font-weight="400" fill="#475569" text-anchor="middle">딱 맞는 것만</text>
+<text x="688.0" y="279" font-size="15" font-weight="400" fill="#475569" text-anchor="middle">최대 4개</text>
+<rect x="796" y="356" width="160" height="104" rx="12" fill="#ffffff" stroke="#64748b" stroke-width="2"/>
+<text x="876.0" y="390" font-size="18" font-weight="700" fill="#0f172a" text-anchor="middle">5. 검사하기</text>
+<text x="876.0" y="417" font-size="15" font-weight="400" fill="#475569" text-anchor="middle">지어낸 숫자와</text>
+<text x="876.0" y="439" font-size="15" font-weight="400" fill="#475569" text-anchor="middle">자격 단정 막기</text>
+<text x="24" y="48" font-size="26" font-weight="700" fill="#0f172a" text-anchor="start">AI는 알아듣고 고르고, 코드는 거르고 검사한다</text>
+<rect x="24" y="78" width="420" height="50" rx="25" fill="#2461ff"/>
+<text x="234" y="109" font-size="18" font-weight="600" fill="#ffffff" text-anchor="middle">“부천 사는 28살인데 월세가 부담돼요”</text>
+<rect x="572" y="512" width="404" height="56" rx="28" fill="#e8eeff" stroke="#2461ff" stroke-width="2"/>
+<text x="774" y="546" font-size="18" font-weight="700" fill="#0f172a" text-anchor="middle">혜택 카드 최대 4개 + 다음 질문 1개</text>
+</svg>
