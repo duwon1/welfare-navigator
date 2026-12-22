@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [feat/guided-chat]
-    paths: ["understand.py", "eval/dev.json", "eval/run_eval.py"]
+    paths: ["understand.py", "llm.py", "eval/dev.json", "eval/run_eval.py"]
 permissions:
   contents: read
 concurrency: eval
@@ -33,7 +33,7 @@ jobs:
           if [ "$FULL" != true ]; then
             echo "== Gemini"; GROQ_API_KEY= .venv/bin/python eval/run_eval.py --dev
             echo "== Groq"; GEMINI_API_KEY= .venv/bin/python eval/run_eval.py --dev      # 모델이 섞이지 않게 따로 잰다
-          else .venv/bin/python eval/run_eval.py "$(realpath ../old)" $PART; fi
+          else GROQ_API_KEY= .venv/bin/python eval/run_eval.py "$(realpath ../old)" $PART; fi
       - name: 결과 출력
         if: github.event_name != 'push' || contains(github.event.head_commit.message, '[평가')
         run: .venv/bin/python -c "import json;print('RESULT'+json.dumps(json.load(open('eval/results.json',encoding='utf-8'))))"

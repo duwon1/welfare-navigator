@@ -215,25 +215,25 @@ class BadInputTests(TurnBase):
 
 
 class LLMTests(unittest.TestCase):
-    """AI 키는 Groq와 Gemini 중 하나만 있어도 된다. Groq가 실패하면 Gemini로 넘어간다."""
+    """AI 키는 Groq와 Gemini 중 하나만 있어도 된다. Gemini가 실패하면 Groq로 넘어간다."""
 
     def ask(self, groq="", gemini="", **calls):
         with mock.patch.dict("os.environ", {"GROQ_API_KEY": groq, "GEMINI_API_KEY": gemini}), \
-             mock.patch.object(llm, "_call_groq", **calls.get("groq_call", {"side_effect": RuntimeError("429")})), \
-             mock.patch.object(llm, "_call_gemini", **calls.get("gemini_call", {"return_value": ("젬", 5)})):
+             mock.patch.object(llm, "_call_groq", **calls.get("groq_call", {"return_value": ("그", 3)})), \
+             mock.patch.object(llm, "_call_gemini", **calls.get("gemini_call", {"side_effect": RuntimeError("503")})):
             return llm.chat([{"role": "user", "content": "hi"}])
 
     def test_no_keys_raises_unavailable(self):
         with self.assertRaises(llm.LLMUnavailable):
             self.ask()
 
-    def test_groq_is_used_first(self):
-        self.assertTrue(self.ask("a", "b", groq_call={"return_value": ("그", 3)})[2].startswith("groq:"))
+    def test_gemini_is_used_first(self):
+        self.assertTrue(self.ask("a", "b", gemini_call={"return_value": ("젬", 5)})[2].startswith("gemini:"))
 
-    def test_gemini_only_or_groq_failure_uses_gemini(self):
-        for groq in ("", "a"):
-            with self.subTest(groq=groq):
-                self.assertTrue(self.ask(groq, "b")[2].startswith("gemini:"))
+    def test_groq_only_or_gemini_failure_uses_groq(self):
+        for gemini in ("", "b"):
+            with self.subTest(gemini=gemini):
+                self.assertTrue(self.ask("a", gemini)[2].startswith("groq:"))
 
     def test_only_light_models_are_used(self):
         used = []
@@ -242,7 +242,7 @@ class LLMTests(unittest.TestCase):
              mock.patch.object(llm, "_call_groq", side_effect=fail), mock.patch.object(llm, "_call_gemini", side_effect=fail), \
              self.assertRaises(llm.LLMUnavailable):
             llm.chat([{"role": "user", "content": "hi"}], schema={"type": "object"})
-        self.assertEqual(used, ["openai/gpt-oss-20b", "gemini-3.5-flash-lite"])
+        self.assertEqual(used, ["gemini-3.5-flash-lite", "openai/gpt-oss-20b"])
 
     def test_gemini_is_held_to_the_schema(self):
         reply = mock.MagicMock()

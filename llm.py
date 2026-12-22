@@ -1,7 +1,7 @@
-"""LLM 호출 (Groq, Google Gemini).
+"""LLM 호출 (Google Gemini, Groq).
 
 - 키는 환경 변수(PC에서는 .env)에서 읽는다.
-- 무료 한도를 아끼려고 가벼운 모델만 쓴다. Groq가 실패(한도 초과 등)하면 Gemini로 넘어간다.
+- 무료 한도를 아끼려고 가벼운 모델만 쓴다. Gemini가 실패(한도 초과 등)하면 Groq로 넘어간다.
 - 쓸 수 있는 키가 하나도 없거나 모두 실패하면 LLMUnavailable → 챗봇은 나중에 다시 시도해 달라고 안내한다.
 """
 import json
@@ -57,8 +57,8 @@ def chat(messages: list[dict], max_tokens: int = MAX_OUTPUT_TOKENS, schema: dict
     """(답변, 사용 토큰, 사용 모델)을 반환한다. schema를 주면 그 모양의 JSON을 받는다."""
     groq, gemini = (os.getenv(name, "").strip() for name in ("GROQ_API_KEY", "GEMINI_API_KEY"))
     attempts = [(call, key, model, f"{name}:{model}") for call, key, name, model in (
-        (_call_groq, groq, "groq", os.getenv("GROQ_MODEL", "openai/gpt-oss-20b")),
-        (_call_gemini, gemini, "gemini", os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite"))) if key]
+        (_call_gemini, gemini, "gemini", os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")),
+        (_call_groq, groq, "groq", os.getenv("GROQ_MODEL", "openai/gpt-oss-20b"))) if key]
     if not attempts:
         raise LLMUnavailable("Groq 또는 Gemini API 키가 없습니다.")
 
