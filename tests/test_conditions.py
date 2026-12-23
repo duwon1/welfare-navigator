@@ -8,6 +8,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import conditions  # noqa: E402
+import gov  # noqa: E402
 
 ALL_LIFE = sorted(conditions.GROUPS["life"])
 
@@ -65,6 +66,34 @@ class StatusTests(unittest.TestCase):
         for flags, expected in ((["JA0201", "JA0202"], "match"), (["JA0205"], "unknown"),
                                 (["JA0201", "JA0202", "JA0203", "JA0204", "JA0205"], "open")):
             self.assertEqual(conditions.judge(item(flags=flags), state(income=2)), {"income": expected})
+
+
+class IncomeLimitTests(unittest.TestCase):
+    """자료의 소득 칸은 다섯 구간뿐이라, 글에 적힌 기준(32%, 60%)이 있으면 그것으로 비교한다"""
+    def judge(self, text, flags=("JA0201",), name="지원", **values):
+        one = {**item(flags=flags), "name": name, "summary": "", "target": text, "benefit": "", "views": 0}
+        gov.GovIndex([one])
+        return conditions.judge(one, state(**values))["income"]
+
+    def test_the_written_limit_decides_inside_a_bracket(self):
+        both = ("JA0201", "JA0202")
+        for text, flags, percent, expected in (("기준 중위소득 32% 이하", ("JA0201",), 45, "unknown"), ("기준 중위소득 32% 이하", ("JA0201",), 32, "match"), ("중위소득 60%이하 청년", both, 70, "unknown"),
+                                               ("중위소득 60% 이내", both, 60, "match"), ("중위소득 150% 이하", ("JA0201", "JA0202", "JA0203", "JA0204"), 180, "unknown"), ("소득 기준 있음", both, 70, "match")):
+            with self.subTest(text=text, percent=percent):
+                self.assertEqual(self.judge(text, flags, percent=percent), expected)
+
+    def test_a_bracket_chosen_by_button_must_fit_entirely(self):
+        self.assertEqual([self.judge("중위소득 60% 이하", ("JA0201", "JA0202"), income=n) for n in (1, 2)], ["match", "unknown"])
+
+    def test_several_or_lower_limits_are_left_to_the_bracket(self):
+        for text in ("1종 중위소득 30% 이하, 2종 중위소득 40% 이하", "중위소득 30% 초과"):
+            with self.subTest(text=text):
+                self.assertEqual(self.judge(text, percent=45), "match")
+
+    def test_basic_benefits_without_a_number_use_the_known_limit(self):
+        for name, limit in (("생계급여", 32), ("의료급여 (의료급여)", 40), ("주거급여 (맞춤형 급여)", 48)):
+            with self.subTest(name=name):
+                self.assertEqual([self.judge("선정 기준 이하", name=name, percent=p) for p in (limit, limit + 1)], ["match", "unknown"])
 
 
 class FamilyTests(unittest.TestCase):

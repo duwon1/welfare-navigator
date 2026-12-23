@@ -180,7 +180,12 @@ def judge_income(item: dict, state: dict) -> str:
     targets = set((item.get("cond") or {}).get("flags") or ()) & set(INCOME_CODES)
     if len(targets) == len(INCOME_CODES):
         return "open"
-    return "match" if INCOME_CODES[state["income"] - 1] in targets else "unknown"
+    if INCOME_CODES[state["income"] - 1] not in targets:
+        return "unknown"
+    limit, mine = item.get("income_limit"), state["percent"]
+    if mine is None:                              # 금액 버튼으로 골라 구간만 안다. 구간 전체가 기준 안에 들 때만 맞다고 한다
+        mine = income.STEPS[state["income"] - 1] if state["income"] <= len(income.STEPS) else income.STEPS[-1] + 1
+    return "match" if limit is None or mine <= limit else "unknown"
 
 
 def is_regional(item: dict) -> bool:

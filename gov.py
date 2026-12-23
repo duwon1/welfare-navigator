@@ -36,6 +36,9 @@ SIDO_NAMES = {name: full for alias, full in SIDO_ALIASES.items() for name in (al
 # 이름만으로는 지역을 알 수 없거나 다른 지역으로 읽히는 기관 (2026-12-23 자료에서 혜택의 글과 전화번호로 확인)
 ORG_PLACES = {"광주도시관리공사": ["경기", "광주시"], "세종문화회관": ["서울"], "고성교육재단": ["경남", "고성"], "여주세종문화재단": ["경기", "여주"], "전남바이오산업진흥원": ["전남"],
               "남도장학회": ["전남"], "벡스코": ["부산"], "한국전통문화전당": ["전북"], "녹색에너지연구원": ["전남"]}
+# 글에 적힌 소득 상한. 기초생활보장 급여는 글에 숫자가 없을 때가 많아 따로 적는다 (다른 혜택의 글과 보건복지부 금액으로 확인)
+INCOME_LIMIT_RE = re.compile(r"중위\s*소득\s*(?:의\s*)?(\d{2,3})\s*(?:%|퍼센트)\s*(?:이하|이내|미만|까지)")
+BASIC_LIMITS = {"생계급여": 32, "의료급여": 40, "주거급여": 48}
 LOCAL_TYPES = {"시군구"}
 SIDO_TYPES = {"광역시도"}
 NATIONAL_TYPES = {"중앙행정기관", "공공기관"}      # 이름에 우연히 든 글자(국가유산청의 '산청')를 지역으로 보지 않는다
@@ -66,6 +69,8 @@ class GovIndex:
             self.doc_len.append(sum(counts.values()))
             for g, tf in counts.items():
                 self.postings[g].append((idx, tf))
+            written = {int(n) for n in INCOME_LIMIT_RE.findall(" ".join((it["name"], it["summary"], it["target"], it["benefit"])))}
+            it["income_limit"] = written.pop() if len(written) == 1 else None if written else next((n for name, n in BASIC_LIMITS.items() if it["name"].startswith(name)), None)
             sido, sigungu = "", ""
             if it["org_type"] in LOCAL_TYPES:
                 sido, _, sigungu = it["org"].partition(" ")
