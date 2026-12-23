@@ -1,5 +1,6 @@
 """대화 한 번을 처리하는 흐름 테스트. 실행: python -m unittest discover -s tests -v   (AI는 가짜, API 키 불필요)"""
 import json
+import logging
 import sys
 import unittest
 from pathlib import Path
@@ -329,6 +330,11 @@ class BadInputTests(TurnBase):
 class LLMTests(unittest.TestCase):
     """AI 키는 Groq와 Gemini 중 하나만 있어도 된다. Gemini가 실패하면 Groq로 넘어간다."""
 
+    def setUp(self):
+        quiet = mock.patch.multiple(llm.logger, handlers=[logging.NullHandler()], propagate=False)
+        quiet.start()
+        self.addCleanup(quiet.stop)
+
     def ask(self, groq="", gemini="", **calls):
         with mock.patch.dict("os.environ", {"GROQ_API_KEY": groq, "GEMINI_API_KEY": gemini}), \
              mock.patch.object(llm, "_call_groq", **calls.get("groq_call", {"return_value": ("그", 3)})), \
@@ -355,6 +361,53 @@ class LLMTests(unittest.TestCase):
              self.assertRaises(llm.LLMUnavailable):
             llm.chat([{"role": "user", "content": "hi"}], schema={"type": "object"})
         self.assertEqual(used, ["gemini-3.5-flash-lite", "openai/gpt-oss-20b"])
+
+    def tried(self, *outcomes):
+        """AI를 부를 때마다 차례로 일어날 일. (부른 순서, 쉰 시간, 결과)를 돌려준다. 결과가 없으면 모두 실패한 것이다."""
+        order, left = [], list(outcomes)
+
+        def call(name):
+            def run(*_):
+                order.append(name)
+                outcome = left.pop(0)
+                if isinstance(outcome, Exception):
+                    raise outcome
+                return outcome, 5
+            return run
+        with mock.patch.dict("os.environ", {"GROQ_API_KEY": "a", "GEMINI_API_KEY": "b"}), mock.patch.object(llm.time, "sleep") as sleep, \
+             mock.patch.object(llm, "_call_groq", side_effect=call("groq")), mock.patch.object(llm, "_call_gemini", side_effect=call("gemini")):
+            try:
+                text = llm.chat([{"role": "user", "content": "hi"}])[0]
+            except llm.LLMUnavailable:
+                text = None
+        return order, sum(c.args[0] for c in sleep.call_args_list), text
+
+    BUSY = llm.urllib.error.HTTPError("https://x", 503, "busy", {}, None)
+    LIMIT = llm.urllib.error.HTTPError("https://x", 429, "limit", {}, None)
+
+    def test_a_busy_gemini_is_asked_again_before_groq(self):
+        """503은 잠깐 붐빈 것이라 1초 뒤에는 되는 일이 많다"""
+        self.assertEqual(self.tried(self.BUSY, "젬"), (["gemini", "gemini"], 1, "젬"))
+
+    def test_groq_failing_once_does_not_end_the_answer(self):
+        """Gemini가 붐비는 동안 Groq가 1분 한도에 걸려도 Gemini를 한 번 더 부른다"""
+        self.assertEqual(self.tried(self.BUSY, self.BUSY, self.LIMIT, "젬"), (["gemini", "gemini", "groq", "gemini"], 3, "젬"))
+
+    def test_groq_reply_that_breaks_the_format_is_asked_again(self):
+        broken = RuntimeError("400")
+        broken.status_code, broken.body = 400, {"error": {"code": "json_validate_failed"}}
+        self.assertEqual(self.tried(self.LIMIT, broken, "그")[0::2], (["gemini", "groq", "groq"], "그"))
+
+    def test_failures_that_will_repeat_are_not_asked_again(self):
+        for error in (self.LIMIT, TimeoutError(), llm.urllib.error.HTTPError("https://x", 400, "bad key", {}, None)):
+            with self.subTest(error=error):
+                self.assertEqual(self.tried(error, self.LIMIT), (["gemini", "groq"], 0, None))
+
+    def test_every_failure_is_logged_without_the_key(self):
+        """Vercel 기록에서 어느 AI가 왜 실패했는지 볼 수 있어야 한다"""
+        with self.assertLogs(llm.logger, "WARNING") as logs:
+            self.tried(self.BUSY, "젬")
+        self.assertEqual(logs.output, ["WARNING:llm:AI 실패: gemini:gemini-3.5-flash-lite HTTPError 503"])
 
     def test_gemini_is_held_to_the_schema(self):
         reply = mock.MagicMock()
