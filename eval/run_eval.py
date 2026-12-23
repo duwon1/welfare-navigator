@@ -4,7 +4,7 @@
       python eval/run_eval.py --dev           (고칠 때 쓰는 연습용 문장 dev.json 만)
       python eval/run_eval.py --practice      (고칠 때 쓰는 연습용 상황 scenarios2.json 만)
 (필요: GEMINI_API_KEY, data/ 의 혜택 자료)
-고치기 전 버전은 커밋 e325240 을 꺼낸 폴더이고, 같은 혜택 자료를 data/ 에 넣어 둔다. results/picking.json 은 그 커밋의 평가 코드로 만들었다.
+고치기 전 버전은 커밋 e7a7e4f 를 꺼낸 폴더이고, 같은 혜택 자료를 data/ 에 넣어 둔다. results/picking.json 과 results/direct.json 은 그때의 평가 코드로 만들었다.
 """
 import json
 import os
@@ -25,6 +25,7 @@ import llm  # noqa: E402
 import questions  # noqa: E402
 import understand  # noqa: E402
 
+EXAM = "scenarios4.json"               # 최종 문제. 결과를 보고 고치면 다음에는 새 문제를 쓴다
 FIELDS = ("target", "region", "age", "status", "income")
 WORK = ("job_seeking", "employee", "college", "pre_founder", "business")
 WAITS = (15, 30, 60, 60, 60)          # 무료 한도는 1분 단위라 기다렸다가 다시 부른다
@@ -144,7 +145,7 @@ print(json.dumps({"shown": {r["id"]: r["last"]["hits"] for r in rows}, "retries"
 
 def run_version(code: str, folder: str) -> dict:
     """다른 버전을 따로 띄워 마지막 줄의 JSON을 받는다. 실패하면 이유를 보여 주고 빈 결과를 돌려준다 (다른 버전의 결과는 남긴다)."""
-    done = subprocess.run([sys.executable, "-c", code, folder, str(HERE / "scenarios3.json")], capture_output=True, text=True,
+    done = subprocess.run([sys.executable, "-c", code, folder, str(HERE / EXAM)], capture_output=True, text=True,
                           encoding="utf-8", cwd=folder, env={**os.environ, "PYTHONIOENCODING": "utf-8"})
     print(*[line for line in done.stdout.splitlines()[:-1]], done.stderr[-2000:], sep="\n")
     return {} if done.returncode else json.loads(done.stdout.strip().splitlines()[-1])
@@ -169,7 +170,7 @@ def main() -> None:
     practice, part = sys.argv[1] == "--practice", sys.argv[2] if len(sys.argv) > 2 else ""
     results = {"data_date": chatbot._gov.collected_at[:10]}
     if part != "extraction":
-        rows = results["talks"] = as_far_as_possible(run_new, load("scenarios2.json" if practice else "scenarios3.json"))
+        rows = results["talks"] = as_far_as_possible(run_new, load("scenarios2.json" if practice else EXAM))
         results["new"] = {r["id"]: r["last"]["hits"] for r in rows}
         results["seconds"] = {k: {"count": len(v), "median": round(statistics.median(v), 2), "max": round(max(v), 2)} for k, v in seconds.items() if v}
         results["retries"] = {"new": retries}

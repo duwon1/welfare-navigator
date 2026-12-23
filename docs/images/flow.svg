@@ -19,7 +19,7 @@
 <rect x="232" y="356" width="160" height="104" rx="12" fill="#ffffff" stroke="#64748b" stroke-width="2"/>
 <text x="312.0" y="390" font-size="18" font-weight="700" fill="#0f172a" text-anchor="middle">2. 거르기</text>
 <text x="312.0" y="417" font-size="15" font-weight="400" fill="#475569" text-anchor="middle">안 맞는 혜택 빼고</text>
-<text x="312.0" y="439" font-size="15" font-weight="400" fill="#475569" text-anchor="middle">후보 20개 추리기</text>
+<text x="312.0" y="439" font-size="15" font-weight="400" fill="#475569" text-anchor="middle">후보 목록 만들기</text>
 <rect x="420" y="356" width="160" height="104" rx="12" fill="#ffffff" stroke="#64748b" stroke-width="2"/>
 <text x="500.0" y="390" font-size="18" font-weight="700" fill="#0f172a" text-anchor="middle">3. 질문 정하기</text>
 <text x="500.0" y="417" font-size="15" font-weight="400" fill="#475569" text-anchor="middle">결과를 가장 많이</text>

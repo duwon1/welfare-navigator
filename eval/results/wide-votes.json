@@ -1,0 +1,22 @@
+{
+"V01": {"135200005006": [[true, true, true, true]], "135200005031": [[true, true, true, true]], "999000000089": [[true, true, true, true]], "WLF00001177": [[true, true, true, true]]},
+"V02": {"999000000040": [[true, true, true, true]], "SBA000000050": [[true, true, true, true]]},
+"V03": {"134200005007": [[false, false, false, false]], "WLF00006301": [[true, true, true, true]]},
+"V04": {"GMW000000140": [[true, true, true, true]], "SD0000002065": [[true, true, true, true]]},
+"V05": {"145000000107": [[true, true, true, true]], "300000000153": [[true, true, true, true]], "B55353000001": [[true, true, true, true]], "WLF00005444": [[true, true, true, true]]},
+"V06": {"135200005001": [[false, false, false, true], [false, false, false, false]], "135200005003": [[true, true, true, true]], "336000000096": [[false, false, false, false]], "626000000148": [[true, true, true, true]]},
+"V07": {"174000000013": [[true, true, true, true]], "WLF00005342": [[false, false, false, false]]},
+"V08": {"814000000002": [[true, true, true, true]], "WLF00003227": [[true, true, true, true]]},
+"V09": {"135200005003": [[true, true, true, true]], "135200005005": [[true, true, true, true]], "627000000737": [[true, true, true, true]], "O00074800001": [[false, false, false, false]]},
+"V10": {"135200005003": [[true, true, true, true]], "149200005007": [[true, true, true, true]], "B55190400005": [[false, false, false, false]], "SD0000015536": [[false, false, true, false], [false, false, false, false]]},
+"V11": {"149200000047": [[false, false, false, false]], "149200000060": [[true, true, true, true]]},
+"V12": {"154300000011": [[true, true, true, true]], "511000000125": [[false, false, false, false]], "511000000148": [[false, false, false, false]], "647000000139": [[true, true, true, true]]},
+"V13": {"648000001081": [[true, true, true, true]]},
+"V14": {"154300000172": [[true, true, true, true]], "476000000106": [[false, false, false, false]], "476000000110": [[false, false, false, false]], "476000000182": [[false, true, true, true], [false, true, true, false]], "645000000135": [[false, false, false, false]], "645000000153": [[false, true, true, true], [false, true, true, false]], "645000000160": [[false, true, true, true], [true, true, true, true]]},
+"V15": {"135200005011": [[true, true, true, true]], "SCY000000040": [[true, true, true, true]], "SCY000000060": [[true, true, true, true]], "WII000000260": [[false, true, false, false], [false, false, false, false]]},
+"V16": {"138300000040": [[false, false, false, false]], "423000000362": [[false, true, false, true], [false, false, false, false]], "648000001146": [[false, false, false, false]], "B27000100031": [[false, false, false, false]], "WLF00005856": [[false, false, false, false]]},
+"V17": {"SD0000007044": [[true, true, true, true]]},
+"V18": {"134200000007": [[false, false, false, false]], "393000000135": [[false, false, false, false]], "WLF00001089": [[true, true, true, true]], "WLF00001103": [[true, false, false, false], [false, false, false, false]], "WLF00001885": [[false, false, false, false]], "WLF00004037": [[false, false, false, false]]},
+"V19": {"149200005023": [[true, true, true, true]], "654000000017": [[true, true, true, true]]},
+"V20": {"135200005027": [[true, true, true, true]], "320000000106": [[false, true, true, true], [false, false, true, true]], "611000000181": [[true, true, true, true]], "VOU000000040": [[true, true, true, true]]}
+}
