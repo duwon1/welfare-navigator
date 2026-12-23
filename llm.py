@@ -1,7 +1,7 @@
 """LLM 호출 (Google Gemini, Groq).
 
 - 키는 환경 변수(PC에서는 .env)에서 읽는다.
-- 무료 한도를 아끼려고 가벼운 모델만 쓴다. Gemini가 붐비면 1초 뒤 다시 부르고, 그래도 안 되면 Groq로 넘어간다.
+- 무료 한도를 아끼려고 가벼운 모델만 쓴다. Gemini의 가벼운 모델 둘을 먼저 쓰고, 둘 다 안 되면 Groq로 넘어간다.
 - 쓸 수 있는 키가 하나도 없거나 모두 실패하면 LLMUnavailable → 챗봇은 나중에 다시 시도해 달라고 안내한다.
 """
 import json
@@ -14,8 +14,9 @@ import urllib.request
 logger = logging.getLogger(__name__)
 MAX_OUTPUT_TOKENS = 400
 TIMEOUT = 20               # 초. 늦으면 기다리지 않고 다음 AI로 넘어간다
-# (부르기 전에 쉬는 초, AI). Gemini가 잠깐 붐빈 것이면 조금 뒤 다시 부른다. 모두 Groq로 넘기면 1분 한도를 금방 넘는다
-ORDER = ((0, "gemini"), (1, "gemini"), (0, "groq"), (2, "gemini"), (0, "groq"))
+# (부르기 전에 쉬는 초, AI). 한도와 붐비는 정도가 모델마다 달라서, 같은 키로 다른 Gemini 모델을 먼저 부른다.
+# 잠깐 붐빈 것이면 조금 뒤 다시 부른다. Groq는 한도가 작고 가끔 정해진 모양을 어겨서 마지막에 쓴다
+ORDER = ((0, "gemini"), (0, "gemini2"), (1, "gemini"), (0, "gemini2"), (0, "groq"), (2, "gemini"), (0, "gemini2"), (0, "groq"))
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
 
@@ -83,7 +84,8 @@ def chat(messages: list[dict], max_tokens: int = MAX_OUTPUT_TOKENS, schema: dict
     groq, gemini = (os.getenv(name, "").strip() for name in ("GROQ_API_KEY", "GEMINI_API_KEY"))
     providers = {name: (call, key, model) for call, key, name, model in (
         (_call_gemini, gemini, "gemini", os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")),
-        (_call_groq, groq, "groq", os.getenv("GROQ_MODEL", "openai/gpt-oss-20b"))) if key}
+        (_call_gemini, gemini, "gemini2", os.getenv("GEMINI_MODEL_2", "gemini-3.1-flash-lite")),
+        (_call_groq, groq, "groq", os.getenv("GROQ_MODEL", "openai/gpt-oss-20b"))) if key and model}
     if not providers:
         raise LLMUnavailable("Groq 또는 Gemini API 키가 없습니다.")
 

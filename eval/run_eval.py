@@ -159,6 +159,7 @@ def save(results: dict) -> None:
 
 def main() -> None:
     llm.chat, limits.DEFAULT_DAILY_LIMIT = patient_chat, 10_000
+    os.environ["GEMINI_MODEL_2"] = ""                # 모델이 섞이지 않게 첫 Gemini 모델만 쓴다
     if sys.argv[1] == "--dev":                       # 고치는 동안에는 연습용 문장만 푼다
         cases = load("dev.json")
         for case, r in zip(cases, as_far_as_possible(read_message, cases)):
