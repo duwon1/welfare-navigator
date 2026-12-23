@@ -60,7 +60,7 @@ def normalize(row: dict) -> dict:
         "category": clean(row.get("서비스분야"), 30),
         "user_type": clean(row.get("사용자구분"), 30),
         "support_type": clean(row.get("지원유형"), 30),
-        "phone": clean(row.get("전화문의"), 40),
+        "phone": clean(row.get("전화문의"), 80),
         "link": clean(row.get("상세조회URL"), 300),
         "views": int(row.get("조회수") or 0),
     }

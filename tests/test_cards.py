@@ -53,6 +53,30 @@ class AmountTests(unittest.TestCase):
             with self.subTest(benefit=benefit):
                 self.assertIsNone(self.amount(benefit))
 
+    def test_monthly_money_written_apart_is_called_monthly(self):
+        for benefit, expected in (("4.19혁명공로수당 월 지급액 : 501,000 원", ("월", "501,000원")), ("양육보조금 100천원(인/월) 지원", ("월", "10만원")), ("지원금액 : 월 최고 30만원(최대 1년간)", ("월 최대", "30만원")),
+                                  ("추가 아동양육비 월/5만원 지급", ("월", "5만원")), ("자립촉진비 : 월정액 1인당 10만원 지급", ("월 1인당", "10만원")), ("장수수당 지급/월(30,000원)", ("월", "3만원")),
+                                  ("(금액) 173만원(1인당/월)", ("월", "173만원")), ("난방비 지원 (년 1회, '23.12월12만원 예정)", ("지원 금액", "12만원"))):
+            with self.subTest(benefit=benefit):
+                self.assertEqual(self.amount(benefit), expected)
+
+    def test_real_amounts_that_misled_are_hidden(self):
+        for benefit in ("기준중위소득 150%이하 관내주민 (3인직장건강보험료 251,147원)", "사용대수탁수수료는 1회 10만원으로 소유자가 지급", "구입액의 10% 지원 - 최대 100 ~ 최소 30만원",
+                        "어업장비지원[자부담 8,000] 2,000천원 * 8대* 50%", "청년(10) · 기업(10) · 군(30)이 매월 50만원 적립 후 만기 지급", "산후조리 비용 지원 (저소득층 300만원, 일반계층 50만원)",
+                        "보훈대상자에게 3만원 및 저소득 보훈대상자 10만원 지원", "의사자 유족에게 2천만원 이하의 특별위로금 지급, 의상자 최고 5백만원까지 지급", "입학지원금 지급(초 30, 중 40, 고 50만원)",
+                        "초등학생 50,000 - 중·고등학생 100,000원"):
+            with self.subTest(benefit=benefit):
+                self.assertIsNone(self.amount(benefit))
+        self.assertEqual(self.amount("대상 1,000명에게 월 10만원 지급"), ("월", "10만원"))      # 사람 수는 다른 금액이 아니다
+
+    def test_clear_amounts_stay_next_to_the_new_rules(self):
+        for benefit, expected in (("미취업 청년대상 월 50만원 x 최대 6개월 지원", ("월", "50만원")), ("월 13,000원 x 12개월/1인", ("월", "13,000원")), ("초기정착금 : 금 20,000,000원", ("지원 금액", "2,000만원")),
+                                  ("반려동물 펫보험 가입비 및 보험료 15만원 지원", ("지원 금액", "15만원")), ("연매출 3억원 이하의 소상공인 카드매출액의 0.4% 지원(최대 30만원)", ("최대", "30만원")),
+                                  ("바우처카드 제공 (월 18,000원 적립)", ("월", "18,000원")),
+                                  ("지급액 : 30,000원 * 지급방법 : 직권", ("지원 금액", "3만원")), ("귀화허가 신청수수료 1인당 1회 30만원 지급", ("지원 금액", "30만원"))):
+            with self.subTest(benefit=benefit):
+                self.assertEqual(self.amount(benefit), expected)
+
     def test_amount_written_in_mixed_units_is_not_cut(self):
         for benefit in ("1회 1천5백만원의 자립정착금 지급", "1동당 최대 2백5십만원", "총 1억 5,000만원 지급", "2만 5천원 지급"):
             with self.subTest(benefit=benefit):
@@ -95,7 +119,9 @@ class TextTests(unittest.TestCase):
                               ("연구소/051)209-0931", ("연구소", "051-209-0931")), ("가 (054) 979-8371", ("가", "054-979-8371")),
                               ("콜센터/1588-0000", ("콜센터", "1588-0000")), ("가/0442013640", ("가", "0442013640")),
                               ("강서구/02-2600-689", ("강서구", "")), ("가/052-7030-", ("가", "")), ("가/032", ("가", "")),       # 자료를 받을 때 끝이 잘린 번호
-                              ("읍면동 주민센터", ("읍면동 주민센터", "")), ("", ("", ""))):
+                              ("읍면동 주민센터", ("읍면동 주민센터", "")), ("", ("", "")),
+                              ("관할 주민센터/02-120", ("관할 주민센터", "02-120")), ("경기도/031-120", ("경기도", "031-120")), ("가/02-2600-689||나/02-300-4000", ("나", "02-300-4000")),
+                              ("복지과/879-5956", ("복지과 879-5956", ""))):       # 지역번호가 없으면 휴대폰으로 걸 수 없어 글자로만 보인다
             with self.subTest(raw=raw):
                 contact = cards.make(item(phone=raw), {})["contact"]
                 self.assertEqual((contact["name"], contact["tel"]), expected)
@@ -126,6 +152,19 @@ class TextTests(unittest.TestCase):
                      "장해판정일로부터 3년 이내(2021.2.1. 1년이내에서 3년이내로 확대)", "고용한 날부터 1년 6개월 이내 신청(단, 2026.6.30. 이전에 채용한 경우 12개월 이내)", "'26.6월 출시"):
             with self.subTest(text=text):
                 self.assertFalse(closed(text))
+
+    def test_real_periods_that_misled(self):
+        closed = lambda **values: cards.make(item(**values), {}, date(2026, 12, 23))["closed"]
+        for text in ("2026년 6월 17일 ~ 30일", "2026 4. 20.(월) ~ 11.30. (월) 23시까지", "(1차) '26. 2. 25.(수) ~ 6. 30.(화) / (2차) '26. 8. 10.(월) ~ 11.30.(월) ※1차 발급 후 7. 31.(금)까지",
+                     "2026.2.9.~11.30.까지(집중신청기간 : 2.9.~3.31.)", "2025/1/10~2025/12/12(또는 예산 소진 시까지)", "2025. 3. 4. ~ 2026. 6. 30. (예산소진 시까지) / 신청기한: 퇴원일로부터 6개월 이내",
+                     "(2026년) 4. 20.~5.4.", "2026년은 신규 대상자 미 모집", "2026년 운영 중단(시설 보수)"):
+            with self.subTest(text=text):
+                self.assertTrue(closed(deadline=text))
+        for text in ("생식세포 채취일로부터 6개월 (2025.1.1. 을 포함하여 그 이후에 생식세포를 채취한 자일 것)", "2026년 8월 중 ~ 컨설팅 수혜 업체 지원 만료 시", "매해 상반기(2월~6월) 신청접수 마감"):
+            with self.subTest(text=text):
+                self.assertFalse(closed(deadline=text))
+        for day, expected in ((date(2026, 12, 23), False), (date(2027, 1, 1), True)):
+            self.assertIs(cards.make(item(benefit="22개 시군 대상 사업으로, 2026년 12월 31일 사업종료됨을 알려드립니다."), {}, day)["closed"], expected)
 
     def test_benefit_closed_to_newcomers_is_marked(self):
         """이름과 기한에서만 본다. 내용에는 '제대군인은 신규 신청 불가'처럼 일부의 이야기도 있다"""
