@@ -3,7 +3,7 @@ name: 평가
 on:
   workflow_dispatch:
   push:
-    branches: [try/word-link]
+    branches: ["try/**"]       # 시험용 브랜치에서만
 permissions:
   contents: read
 concurrency: eval

@@ -32,12 +32,19 @@ RARE = re.compile(r"의사상자|유공자|성실납세|병역명문|원자폭�
 
 
 def _squash(text: str) -> str:
-    return re.sub(r"[\W_]", "", text).lower()
+    return re.sub(r"[\W_ㆍ]", "", text).lower()      # ㆍ는 기호가 아니라 한글로 여겨져 따로 적는다
 
 
 TABLE = [[side.split() for side in line.lower().split("|")]
          for line in (Path(__file__).resolve().parent / "policy_words.txt").read_text(encoding="utf-8").splitlines()
          if "|" in line and not line.startswith("#")]
+EVERYDAY = {w for everyday, _ in TABLE for w in everyday}
+
+
+def _everyday_words(said: str) -> set[str]:
+    """말 속에 든 일상말. 더 긴 낱말 속에 든 것은 뺀다 ('청소년' 속의 '청소')"""
+    spots = [(m.start(), m.end(), w) for w in EVERYDAY if w in said for m in re.finditer(re.escape(w), said)]
+    return {w for start, end, w in spots if not any(a <= start and end <= b and b - a > end - start for a, b, _ in spots)}
 
 
 class _Prepared:
@@ -75,9 +82,9 @@ def _by_table(index, state: dict, usable: dict) -> list[int]:
     """일상말이 걸린 줄의 정책말이 든 혜택. 드문 낱말일수록 점수가 크다"""
     ready, words = _prepare(index), {}
     for texts, trust in (([state["topic"]], SAID), (state["terms"] + state["names"], GUESSED)):
-        said = _squash(" ".join(texts))
+        said = _everyday_words(_squash(" ".join(texts)))
         for everyday, policy in TABLE:
-            if any(w in said for w in everyday):
+            if said.intersection(everyday):
                 words.update({w: max(trust, words.get(w, 0)) for w in policy})
     scores: Counter = Counter()
     for word, trust in words.items():
@@ -115,7 +122,7 @@ def _popular(index, state: dict) -> list[int]:
     found, seen = [], set()
     for i in _prepare(index).national:
         it = index.items[i]
-        key = re.sub(r"\W|\(.*?\)", "", it["name"].strip())[:8]
+        key = re.sub(r"\(.*?\)|\W", "", it["name"])[:8]
         if (key in seen or "mismatch" in conditions.judge(it, state).values()
                 or (conditions.is_for_unmentioned_group(it, state) and RARE.search(it["name"]))):
             continue
@@ -147,8 +154,12 @@ def build(index, ranked: list[Hit], state: dict) -> list[Hit]:
     for weight, found in zip(WEIGHTS, lists):
         for rank, i in enumerate(found):
             merged[i] += weight / (RANK_SMOOTH + rank)
-    chosen, size = [], 0
+    chosen, size, national = [], 0, set()
     for i in sorted(merged, key=lambda i: (-merged[i], i)):
+        if not ready.regional[i]:                        # 정부24와 복지로에 따로 실린 같은 제도는 앞의 것만 보인다
+            if ready.names[i] in national:
+                continue
+            national.add(ready.names[i])
         size += len(_row(10, index.items[i], len(chosen) < DEEP))
         if size > LIMIT:
             break
