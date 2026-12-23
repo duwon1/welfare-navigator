@@ -228,7 +228,7 @@ def turn(data: dict) -> dict:
             pick = picker.pick(index, pool, state, message, total, chat)
             result.update(tokens=tokens + pick.tokens, mode="ai")
             if pick.hits:
-                done = confirm.check(index, pick.hits, pool, state, message, total, asking, chat)
+                done = confirm.check(index, pick.hits, pool, state, message, total, asking, chat, pick.direct)
                 best, maybe, spoken = done.best, done.maybe, done.text
                 known, dropped = {h.idx for h in ranked}, {h.idx for h in done.dropped}
                 result.update(tokens=result["tokens"] + done.tokens, checked=done.done, dropped=[index.items[i]["id"] for i in sorted(dropped & known)])

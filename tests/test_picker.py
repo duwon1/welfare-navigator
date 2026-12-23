@@ -56,6 +56,7 @@ class PickTests(unittest.TestCase):
     def test_similar_ones_are_passed_on_only_when_nothing_is_direct(self):
         """"세금이 밀려 통장이 막혔어요"에 딱 맞는 제도는 없지만 긴급복지는 도움이 된다. 읽고 확인하는 단계에서 가린다"""
         self.assertEqual(self.pick([(2, "비슷"), (1, "비슷"), (4, "몰라"), (5, None)]).hits, [POOL[1], POOL[0]])
+        self.assertEqual([self.pick([(1, fit)]).direct for fit in ("직접", "비슷")], [True, False])
 
     def test_nothing_fits(self):
         self.assertEqual(self.pick([]).hits, [])

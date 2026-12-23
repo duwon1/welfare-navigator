@@ -70,9 +70,10 @@ def _describe(number: int, item: dict, closed: bool) -> str:
     return "\n   ".join(lines)
 
 
-def check(index, picks: list[Hit], pool: list[Hit], state: dict, message: str, total: int, question: str, chat) -> Checked:
+def check(index, picks: list[Hit], pool: list[Hit], state: dict, message: str, total: int, question: str, chat, direct: bool = True) -> Checked:
     """picks는 pool(AI가 본 후보)에서 고른 것이다. question은 버튼과 함께 보여 줄 질문이다. 버튼과 다른 것을 묻지 않게 AI에게 맡기지 않고 글 뒤에 붙인다.
-    chat은 picker.pick 과 같다. 확인하지 못하면 버리지도 확실하다고 하지도 않고 모두 '함께 살펴볼 혜택'에 둔다."""
+    chat은 picker.pick 과 같다. 확인하지 못하면 버리지도 확실하다고 하지도 않고 모두 '함께 살펴볼 혜택'에 둔다.
+    direct가 아니면(고르는 AI가 비슷하다고만 한 것) 2점 이상을 받은 것만 보여 준다."""
     items = [index.items[h.idx] for h in picks]
     today = cards.today()
     closed = {n for n, it in enumerate(items, 1) if cards.is_closed(it, today)}
@@ -88,12 +89,13 @@ def check(index, picks: list[Hit], pool: list[Hit], state: dict, message: str, t
     for one in answer["checks"] if isinstance(answer.get("checks"), list) else []:
         if isinstance(one, dict) and type(one.get("number")) is int and type(one.get("score")) is int and 0 <= one["score"] <= SURE:
             given.setdefault(one["number"], set()).add(one["score"])
-    scores = {n: min(s) for n, s in given.items() if len(s) == 1}      # 같은 번호에 다른 점수를 매겼으면 확인하지 못한 것이다
+    scores = {n: min(s) for n, s in given.items() if len(s) == 1 and 1 <= n <= len(picks)}      # 같은 번호에 다른 점수를 매겼으면 확인하지 못한 것이다
     best = [n for n in range(1, len(picks) + 1) if scores.get(n) == SURE and n not in closed][:BEST]      # 접수가 끝났으면 지금 신청할 수 없다
-    rest = {n: scores.get(n, LOOK) for n in range(1, len(picks) + 1) if n not in best}      # 점수가 없으면 확인하지 못한 것이다
-    maybe = sorted((n for n in rest if rest[n] >= LOOK), key=lambda n: (n in closed, -rest[n]))      # 3점을 받고 밀린 것을 앞에 둔다
-    if not best and not maybe:                             # 하나도 안 남으면 주제라도 맞는 것을 둔다. 고르지 않은 검색 결과보다 낫다
-        maybe = [n for n in rest if rest[n] == LOOK - 1]
+    rest = {n: scores.get(n, LOOK if direct else 0) for n in range(1, len(picks) + 1) if n not in best}      # 점수가 없으면 확인하지 못한 것이다
+    order = sorted(rest, key=lambda n: (n in closed, -rest[n]))      # 3점을 받고 밀린 것을 앞에, 접수가 끝난 것을 뒤에 둔다
+    maybe = [n for n in order if rest[n] >= LOOK]
+    if direct and not best and not maybe:                             # 하나도 안 남으면 주제라도 맞는 것을 둔다. 고르지 않은 검색 결과보다 낫다
+        maybe = [n for n in order if rest[n] == LOOK - 1]
     chosen = [picks[n - 1] for n in best]
     names = [index.items[h.idx]["name"] for h in chosen]
     text = answer["text"].strip() if isinstance(answer.get("text"), str) else ""
@@ -105,5 +107,5 @@ def check(index, picks: list[Hit], pool: list[Hit], state: dict, message: str, t
         text = ""
     elif question:
         text += "\n" + question
-    dropped = [h for n, h in enumerate(picks, 1) if n not in best and n not in maybe]
+    dropped = [h for n, h in enumerate(picks, 1) if n in scores and n not in best and n not in maybe]
     return Checked(chosen, [picks[n - 1] for n in maybe], dropped, text, tokens, bool(scores))

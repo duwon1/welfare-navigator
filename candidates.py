@@ -40,6 +40,11 @@ def _squash(text: str) -> str:
     return re.sub(r"[\W_ㆍ]", "", text).lower()      # ㆍ는 기호가 아니라 한글로 여겨져 따로 적는다
 
 
+def _program(name: str) -> str:
+    """같은 제도인지 견줄 이름. 정부24의 '생계급여'가 복지로에는 '생계급여(맞춤형 급여)'로 실려 있다"""
+    return _squash(name).replace("맞춤형급여", "")
+
+
 TABLE = [[side.split() for side in line.lower().split("|")]
          for line in (Path(__file__).resolve().parent / "policy_words.txt").read_text(encoding="utf-8").splitlines()
          if "|" in line and not line.startswith("#")]
@@ -56,6 +61,7 @@ class _Prepared:
     """혜택 자료를 받을 때 한 번만 계산해 두는 것"""
     def __init__(self, index):
         self.names = [_squash(it["name"]) for it in index.items]
+        self.programs = [_program(it["name"]) for it in index.items]
         self.texts = [_squash(it["summary"] + it["benefit"] + it["target"]) for it in index.items]
         self.regional = [conditions.is_regional(it) for it in index.items]
         self.national = sorted((i for i, r in enumerate(self.regional) if not r), key=lambda i: -index.items[i]["views"])
@@ -159,17 +165,17 @@ def build(index, ranked: list[Hit], state: dict) -> list[Hit]:
     for weight, found in zip(WEIGHTS, lists):
         for rank, i in enumerate(found):
             merged[i] += weight / (RANK_SMOOTH + rank)
-    wanted = {_squash(name) for name in SAFETY_NET}
-    safety = {ready.names[i]: i for i in reversed(ready.national) if ready.names[i] in wanted and i in usable}      # 이름이 같으면 많이 찾는 것
+    wanted = set(map(_program, SAFETY_NET))
+    safety = {ready.programs[i]: i for i in reversed(ready.national) if ready.programs[i] in wanted and i in usable}      # 이름이 같으면 많이 찾는 것
     chosen, national = [], set()
     size = sum(len(_row(10, index.items[i], False)) for i in safety.values())      # 안전망의 자리를 먼저 비워 둔다
     for i in sorted(merged, key=lambda i: (-merged[i], i)):
-        if not ready.regional[i]:                        # 정부24와 복지로에 따로 실린 같은 제도는 앞의 것만 보인다
-            if ready.names[i] in national:
-                continue
-            national.add(ready.names[i])
+        if not ready.regional[i] and ready.programs[i] in national:      # 정부24와 복지로에 따로 실린 같은 제도는 앞의 것만 보인다
+            continue
         size += len(_row(10, index.items[i], len(chosen) < DEEP))
         if size > LIMIT:
             break
+        if not ready.regional[i]:
+            national.add(ready.programs[i])
         chosen.append(Hit(i, merged[i], usable[i]))
     return chosen + [Hit(i, 0.0, usable[i]) for name, i in safety.items() if name not in national]

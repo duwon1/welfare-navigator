@@ -123,6 +123,13 @@ class TurnTests(TurnBase):
         self.assertFalse({"y0", "y1"} & {h["id"] for h in r["others"]})      # 버린 혜택이 다시 나오지 않는다
         self.assertIn("딱 맞는 혜택을 고르지 못했어요", r["answer"])
 
+    def test_poor_similar_picks_do_not_replace_the_search_result(self):
+        similar = json.dumps({"picks": [{"number": 1, "gives": "", "fit": "비슷"}]}, ensure_ascii=False), 60, "m"
+        for score, shown in ((1, []), (2, ["y0"])):
+            with self.subTest(score):
+                r = self.turn({"message": f"월세가 부담돼요 {score}"}, self.MONTHLY, similar, picked(1, scores=[score])[1])      # 같은 말이면 저장해 둔 답이 나온다
+                self.assertEqual((r["hits"], [h["id"] for h in r["maybe"]], bool(r["others"])), ([], shown, not shown))
+
     def test_failed_check_keeps_the_picks_but_not_as_sure(self):
         ask = {"message": "월세가 부담돼요"}
         for failure in (llm.LLMUnavailable("한도"), ("엉뚱한 말", 5, "m")):

@@ -32,13 +32,13 @@ def state(**values):
 
 
 class ConfirmTests(unittest.TestCase):
-    def check_raw(self, reply, message="생활비가 걱정이에요", question="", st=None, index=INDEX, picks=PICKS, pool=POOL):
+    def check_raw(self, reply, message="생활비가 걱정이에요", question="", st=None, index=INDEX, picks=PICKS, pool=POOL, **options):
         def chat(messages, **kwargs):
             self.sent, self.options = "\n".join(m["content"] for m in messages), kwargs
             if isinstance(reply, Exception):
                 raise reply
             return reply, 30, "fake"
-        return confirm.check(index, picks, pool, st or state(), message, 39, question, chat)
+        return confirm.check(index, picks, pool, st or state(), message, 39, question, chat, **options)
 
     def check(self, scores, text="골랐어요.", **kwargs):
         """scores: 후보 번호 순서대로 매긴 점수"""
@@ -132,6 +132,25 @@ class ConfirmTests(unittest.TestCase):
             self.assertIn("(접수 끝남)", self.sent)
             got = self.check([1, 2], index=index, picks=PICKS[:2], pool=PICKS[:2])
             self.assertEqual(got.dropped, [PICKS[0]])      # 접수가 끝났다고 점수가 오르지는 않는다
+
+    def test_picks_that_were_only_similar_need_two_points(self):
+        """"직접"이 하나도 없어 넘어온 것은 1점이거나 확인하지 못했으면 보여 주지 않는다 ('고양이 중성화'에 긴급복지가 나왔다)"""
+        got = self.check([1, 1, 2, 0], direct=False)
+        self.assertEqual((got.best, got.maybe, got.dropped), ([], [PICKS[2]], [PICKS[0], PICKS[1], PICKS[3]]))
+        got = self.check([1, 1, 1, 0], direct=False)
+        self.assertEqual((got.best, got.maybe, got.done), ([], [], True))
+        got = self.check_raw(llm.LLMUnavailable("한도"), direct=False)
+        self.assertEqual((got.best, got.maybe, got.dropped, got.done), ([], [], [], False))      # 읽지 못한 것을 버렸다고 하지도 않는다
+
+    def test_closed_benefit_comes_last_even_when_all_are_poor(self):
+        index = gov.GovIndex([item(0, deadline="2026. 4. 1. ~ 2026. 5. 6."), item(1)])
+        with mock.patch.object(confirm.cards, "today", return_value=datetime.date(2026, 12, 23)):
+            self.assertEqual(self.check([1, 1], index=index, picks=PICKS[:2], pool=PICKS[:2]).maybe, [PICKS[1], PICKS[0]])
+
+    def test_scores_for_numbers_that_do_not_exist_are_not_a_check(self):
+        reply = json.dumps({"want": "", "checks": [{"number": 9, "outcome": "", "score": 3}], "text": "골랐어요."}, ensure_ascii=False)
+        got = self.check_raw(reply)
+        self.assertEqual((got.best, got.maybe, got.done), ([], PICKS, False))
 
     def test_ai_reads_the_whole_content_of_each_pick(self):
         index = gov.GovIndex([item(0, cond={"age": [65, 120], "flags": []}), item(1, org="경기도 부천시", org_type="시군구"), item(2, source="복지로", target="검색용 주제")])

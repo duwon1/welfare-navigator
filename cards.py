@@ -18,10 +18,15 @@ DEADLINE = {"상시신청": "상시", "접수기관 별 상이": "접수기관�
 IF_CLOSED_RE = re.compile(r"(소진|마감)\s*시[^.※○ㅇ]{0,12}?(마감|종료|중단)")
 CLOSED_RE = re.compile(r"(접수|신청|모집|예산|사업)[^.,※○ㅇ)]{0,16}?(마감|종료|소진|중단)\s*(\([^)]*\))?\s*(되었음|됨|완료|$|[)\]\-.,])|마감\s*(완료|되었음)|소진으로\s*(인해|사업)")
 
+# 이름이나 기한에 새로 신청할 수 없다고 적힌 것
+NO_NEW_RE = re.compile(r"신규\s*(신청|가입|모집)\s*(계획\s*)?(불가|폐지|없음)")
+
 # 신청 기간의 날짜: '2026. 3. 3.', "'26년 3월", 앞에 나온 해를 이어받는 '3. 16.'
 DATE_RE = re.compile(r"(?:(?P<y>20\d\d|['’‘]\d\d|(?<!\d)\d\d(?=\s*년))\s*[.\-/년]\s*(?P<m>1[0-2]|0?[1-9])(?!\d|\s*(?:학|차|회|분|반))"
                      r"(?:\s*[.\-/월]\s*(?P<d>3[01]|[12]\d|0?[1-9])(?!\d))?"
                      r"|(?<![\d.])(?P<m2>1[0-2]|0?[1-9])\s*[.\-/월]\s*(?P<d2>3[01]|[12]\d|0?[1-9])?(?!\d))")
+# 신청하는 사람마다 기한이 다르거나 시작한 때만 적힌 것은 날짜가 지났어도 끝난 것이 아니다
+NOT_A_PERIOD_RE = re.compile(r"(로부터|날부터)[^.]{0,20}이내|출시")
 ALWAYS_OPEN_RE = re.compile(r"매년|매월|매달|매주|상시|연중|수시|계속|변동|소진\s*시?\s*까지")
 NO_END_RE = re.compile(r"[.\s]*[일월]?\s*(?:\([^)]{1,3}\))?\s*(?:\d{1,2}:\d{2}|\d{1,2}시)?\s*(?:~|∼|～|부터|이후)")
 TEL_RE = re.compile(r"0\d{1,3}-\d{3,4}-\d{4}|0\d{8,11}|1\d{3}-\d{4}|1\d{7}|1\d{2,3}|\d{3,4}-\d{4}")
@@ -116,7 +121,9 @@ def today() -> date:
 
 
 def is_closed(item: dict, on: date) -> bool:
-    if _is_over(item["deadline"], on):
+    if NO_NEW_RE.search(item["name"]) or NO_NEW_RE.search(item["deadline"]):
+        return True
+    if _is_over(item["deadline"], on) and not NOT_A_PERIOD_RE.search(item["deadline"]):
         return True
     texts = (IF_CLOSED_RE.sub("", " ".join((item[field] or "").split())) for field in ("name", "summary", "benefit", "deadline"))
     return any(CLOSED_RE.search(text) for text in texts)

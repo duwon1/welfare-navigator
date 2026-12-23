@@ -2,6 +2,7 @@
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -32,9 +33,12 @@ ITEMS = [
     # 맨 뒤에 두어 대표 제도에 들지 못하게 한다
     item("urgent", "긴급복지 생계지원", "갑자기 어려워진 집에 드리는 돈"),
     item("urgent_local", "긴급복지 생계지원", "갑자기 어려워진 집에 드리는 돈", org="경기도 부천시", org_type="시군구"),
+    item("living", "생계급여", "생활비를 다달이 드리는 돈"),
+    item("living2", "생계급여(맞춤형 급여)", "생활비를 다달이 드리는 돈", source="복지로"),
     item("young", "재난적 의료비 지원 사업", "큰 병원비", cond={"age": [0, 7], "flags": []}),
 ]
 INDEX = gov.GovIndex(ITEMS)
+URGENT = next(i for i, it in enumerate(ITEMS) if it["id"] == "urgent")
 
 
 def build(**state):
@@ -77,6 +81,20 @@ class CandidateTests(unittest.TestCase):
         hits = candidates.build(INDEX, matcher.rank(INDEX, state), state)
         self.assertIn("urgent", [INDEX.items[h.idx]["id"] for h in hits])
         self.assertLessEqual(len("".join(candidates.describe(INDEX, hits))), candidates.LIMIT)
+
+    def test_safety_net_survives_being_the_one_that_did_not_fit(self):
+        """목록이 꽉 차 멈춘 바로 그 혜택이 안전망일 때 "이미 넣었다"고 여기면 안 된다"""
+        state = conditions.clean_state({"topic": "난방비"})
+        ranked = matcher.rank(INDEX, state)
+        for limit in range(600, 1700, 10):
+            with mock.patch.object(candidates, "LIMIT", limit):
+                hits = candidates.build(INDEX, [*ranked[:20], matcher.Hit(URGENT, 1.0, {}), *ranked[20:]], state)
+            self.assertEqual([h.idx for h in hits].count(URGENT), 1, limit)
+
+    def test_customized_benefit_label_does_not_make_another_program(self):
+        """정부24의 '생계급여'와 복지로의 '생계급여(맞춤형 급여)'는 같은 제도다"""
+        got = build(topic="생계급여")
+        self.assertEqual(len({"living", "living2"} & set(got)), 1)
 
     def test_benefits_that_do_not_fit_stay_out(self):
         got = build()

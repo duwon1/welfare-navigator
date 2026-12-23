@@ -122,9 +122,20 @@ class TextTests(unittest.TestCase):
                 self.assertTrue(closed(text))
         for text in ("2025.02.01~2026.12.31", "2026. 1. ~ 12.", "2026.12.22까지", "2026. 4월~", "2026.4.1부터", "2026-02 ~ 예산소진 시까지", "2026년", "공고 시(2027년 중)",
                      "2025.2.1 ~ 2025.3.14(매년 상이함)", "매년 1월 2일 ~ 2월 1일", "상시신청(2025.1.1 시행)", "3월 2일 ~ 3월 31일", "",
-                     "매달 15일까지 제출(2026년 기준)", "2026.12.1 ~ 1.15", "2026.12.1 ~ 2027.1", "2026년 2학기", "2026.2.2 선착순(예산 소진시까지)", "20260101~20261231"):
+                     "매달 15일까지 제출(2026년 기준)", "2026.12.1 ~ 1.15", "2026.12.1 ~ 2027.1", "2026년 2학기", "2026.2.2 선착순(예산 소진시까지)", "20260101~20261231",
+                     "장해판정일로부터 3년 이내(2021.2.1. 1년이내에서 3년이내로 확대)", "고용한 날부터 1년 6개월 이내 신청(단, 2026.6.30. 이전에 채용한 경우 12개월 이내)", "'26.6월 출시"):
             with self.subTest(text=text):
                 self.assertFalse(closed(text))
+
+    def test_benefit_closed_to_newcomers_is_marked(self):
+        """이름과 기한에서만 본다. 내용에는 '제대군인은 신규 신청 불가'처럼 일부의 이야기도 있다"""
+        for field, text in (("deadline", "신규 신청 불가"), ("deadline", "2017년 이후 출생아 신규가입 불가"), ("deadline", "2026년 신규모집 계획 없음"),
+                            ("name", "생활안정자금 융자사업(신규신청 폐지)")):
+            with self.subTest(text=text):
+                self.assertTrue(cards.make(item(**{field: text}), {})["closed"])
+        for field, text in (("benefit", "제대군인 신규 신청 불가"), ("deadline", "신규 신청 상시"), ("deadline", "신규 가입자 상시 모집, 제한 없음")):
+            with self.subTest(text=text):
+                self.assertFalse(cards.make(item(**{field: text}), {})["closed"])
 
     def test_benefit_that_says_it_is_closed_is_marked(self):
         for text in ("※ 2026년도 사업 예산이 조기 소진('26. 9.)되었음을 알려 드립니다", "2025년 대상자 모집 마감", "※ 26년 선착순 마감완료",

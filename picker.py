@@ -38,6 +38,7 @@ SCHEMA = {"type": "object", "properties": {"picks": {"type": "array", "items": _
 @dataclass(frozen=True)
 class Pick:
     hits: list[Hit]        # 고른 혜택. 맞는 것이 없으면 빈 목록
+    direct: bool           # "직접" 도움이 된다고 고른 것인가. 아니면 "비슷"뿐이다
     tokens: int
 
 
@@ -86,4 +87,4 @@ def pick(index, pool: list[Hit], state: dict, message: str, total: int, chat) ->
     by_fit = {fit: [p["number"] for p in answer["picks"] if isinstance(p, dict) and p.get("fit") == fit
                     and type(p.get("number")) is int and 1 <= p["number"] <= len(pool)] for fit in (DIRECT, SIMILAR)}      # 없는 번호는 버린다
     numbers = by_fit[DIRECT] or by_fit[SIMILAR]      # "직접"이 없으면 비슷한 것이라도 넘겨 확인 단계에서 가린다
-    return Pick([pool[n - 1] for n in dict.fromkeys(numbers)][:SHOW], tokens)
+    return Pick([pool[n - 1] for n in dict.fromkeys(numbers)][:SHOW], bool(by_fit[DIRECT]), tokens)
