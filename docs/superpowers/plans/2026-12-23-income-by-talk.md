@@ -40,7 +40,7 @@
 - [ ] 구현, 통과, 커밋
 
 ### Task 3: 알아듣기 — `understand.py`, `picker.py`, `tests/test_understand.py`, `tests/test_picker.py`
-**Consumes:** Task 2의 상태 키. **Produces:** AI 답의 칸 `household`(정수), `earnings`({"amounts": [만원…], "per": "month"|"year"})
+**Consumes:** Task 2의 상태 키. **Produces:** AI 답의 칸 `household`(정수), `earnings`([{"amount": 만원, "per": "month"|"year"}…], 검토 뒤 금액마다 단위를 붙이게 바꿈)
 - [ ] 실패하는 테스트
   - 월 250 → 250, [200, 300] → 500, 연 3600 → 300, 음수·빈 목록·모르는 per·숫자 아닌 값은 버림, 근거가 메시지에 없으면 버림
   - 가족 수를 새로 말하면 금액 없이 고른 구간은 지우고 1인가구 표시도 지운다. "이제 혼자 살아요"는 가족 수를 지운다

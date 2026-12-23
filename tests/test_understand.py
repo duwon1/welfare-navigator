@@ -25,6 +25,10 @@ def fact(field, value, quote):
     return {"field": field, "value": value, "quote": quote}
 
 
+def money(*amounts):
+    return [{"amount": amount, "per": per} for amount, per in amounts]
+
+
 class ParseTests(unittest.TestCase):
     def parse(self, message, reply, before=None, asked=None, shown=False):
         self.sent, self.options = [], {}
@@ -82,19 +86,21 @@ class ParseTests(unittest.TestCase):
 
     def test_earnings_are_added_up_by_code(self):
         said = "저 200, 남편 300 벌고 연봉은 3600이에요"
-        for amounts, per, expected in (([250], "month", 250), ([200, 300], "month", 500), ([3600], "year", 300), ([0], "month", 0),
-                                       ([], "month", None), ([-5], "month", None), (["250"], "month", None), ([250], "week", None), (250, "month", None), ([99999, 99999], "month", None)):
-            with self.subTest(amounts=amounts, per=per):
-                update = self.parse(said, {"set": [fact("earnings", {"amounts": amounts, "per": per}, said)]})
+        for amounts, expected in (([(250, "month")], 250), ([(200, "month"), (300, "month")], 500), ([(3600, "year")], 300), ([(200, "month"), (6000, "year")], 700), ([(0, "month")], 0),
+                                  ([], None), ([(-5, "month")], None), ([("250", "month")], None), ([(250, "week")], None), ([(99999, "month"), (99999, "month")], None)):
+            with self.subTest(amounts=amounts):
+                update = self.parse(said, {"set": [fact("earnings", money(*amounts), said)]})
                 self.assertEqual((update.state["earnings"], update.dropped), (expected, [] if expected is not None else ["earnings"]))
+        for broken in (250, {"amount": 250, "per": "month"}, [250], None):
+            self.assertIsNone(self.parse(said, {"set": [fact("earnings", broken, said)]}).state["earnings"])
 
     def test_earnings_need_words_from_the_message(self):
-        update = self.parse("월세가 50만원이에요", {"topic": "월세", "set": [fact("earnings", {"amounts": [250], "per": "month"}, "월 250 벌어요")]})
+        update = self.parse("월세가 50만원이에요", {"topic": "월세", "set": [fact("earnings", money((250, "month")), "월 250 벌어요")]})
         self.assertEqual((update.state["earnings"], update.dropped), (None, ["earnings"]))
 
     def test_family_size_and_earnings_in_one_message(self):
         update = self.parse("엄마랑 둘이 살고 한 달에 250 정도 벌어요", {"set": [
-            fact("household", 2, "엄마랑 둘이 살고"), fact("earnings", {"amounts": [250], "per": "month"}, "한 달에 250"), fact("income", 5, "250")]})
+            fact("household", 2, "엄마랑 둘이 살고"), fact("earnings", money((250, "month")), "한 달에 250"), fact("income", 5, "250")]})
         self.assertEqual((update.state["household"], update.state["earnings"], update.state["income"]), (2, 250, 2))      # AI가 짐작한 구간보다 계산이 이긴다
 
     def test_new_family_size_drops_what_was_chosen_for_the_old_one(self):
@@ -114,6 +120,13 @@ class ParseTests(unittest.TestCase):
     def test_a_ratio_said_directly_replaces_the_amount(self):
         update = self.parse("중위소득 80%래요", {"set": [fact("income", 3, "중위소득 80%")]}, state(household=2, earnings=250))
         self.assertEqual(update.state, state(household=2, income=3))
+
+    def test_a_ratio_survives_hearing_the_family_size_for_the_first_time(self):
+        update = self.parse("둘이 사는데 중위소득 80%래요", {"set": [fact("household", 2, "둘이"), fact("income", 3, "중위소득 80%")]})
+        self.assertEqual(update.state, state(household=2, income=3))
+        self.assertEqual(self.parse("둘이 살아요", {"set": [fact("household", 2, "둘이")]}, state(income=3)).state, state(household=2, income=3))
+        alone = state(status={"single_household": True}, income=3)      # 1명의 금액 버튼으로 고른 구간이다
+        self.assertEqual(self.parse("이제 둘이 살아요", {"set": [fact("household", 2, "둘이")]}, alone).state, state(household=2))
 
     def test_removing_income_leaves_nothing_behind(self):
         known = state(household=2, earnings=250, topic="월세")

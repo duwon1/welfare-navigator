@@ -175,6 +175,7 @@ class QuestionTests(unittest.TestCase):
             with self.subTest(known=known):
                 self.assertEqual(questions.choose(index, state(topic="월세", earnings=250, **known)).field, "age")
         self.assertEqual(questions.choose(index, state(earnings=250)).field, "topic")      # 무엇을 찾는지가 먼저다
+        self.assertEqual(questions.choose(index, state(topic="월세", earnings=0)).field, "age")      # 소득이 없으면 가족 수와 상관없다
 
     def test_asks_the_family_size_even_when_few_benefits_are_left(self):
         """소득을 말했는데 아무 반응이 없으면 못 알아들은 것처럼 보인다"""
@@ -190,7 +191,10 @@ class QuestionTests(unittest.TestCase):
         for known in ({"earnings": 0}, {"income": 3}, {"skipped": ["age", "earnings"]}):
             with self.subTest(known=known):
                 self.assertIsNone(questions.choose(index, state(**{"topic": "월세", "household": 2, "skipped": ["age"], **known})))
-        self.assertIsNone(questions.choose(index, state(topic="월세", skipped=["age"], status={"single_household": True})))      # 혼자 산다고만 한 사람에게는 묻지 않는다
+        with mock.patch.object(conditions.income, "today", return_value=date(2026, 12, 23)):
+            alone = questions.choose(index, state(topic="월세", skipped=["age"], status={"single_household": True}))
+        self.assertEqual((alone.field, alone.options[0]["label"]), ("earnings", "130만원까지"))      # AI가 어느 칸에 적었든 혼자 산다는 말은 가족 수를 말한 것이다
+        self.assertIsNone(questions.choose(index, state(topic="월세", skipped=["age"])))             # 아무 말도 하지 않은 사람에게는 묻지 않는다
 
     def test_never_asks_whether_one_lives_alone_after_the_family_size(self):
         items = [item(f"월세 지원 {i}", flags=["JA0404"]) for i in range(12)] + [item(f"월세 보탬 {i}") for i in range(12)]

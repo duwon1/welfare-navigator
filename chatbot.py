@@ -45,7 +45,7 @@ QUESTION_TEXT = {
     "single_household": "혼자 사는 분을 위한 혜택이 있어요. 혼자 사세요?",
     "no_house": "집이 없는 분을 위한 혜택이 많아요. 무주택이세요?",
     "many_children": "자녀가 많은 가정을 위한 혜택이 있어요. 다자녀 가정이세요?",
-    "household": "소득 기준은 가족 수에 따라 달라요. 본인까지 몇 명이 함께 사세요?",
+    "household": "소득 기준은 가족 수에 따라 달라요. 모두 몇 명이 함께 사세요?",
     "earnings": "소득에 따라 받는 혜택이 달라져요. 가족 모두 합쳐서 세금 떼기 전 한 달에 얼마쯤 버세요?",
 }
 DETAIL_PROMPT = (
@@ -152,11 +152,13 @@ def _listen(index, chat, message: str, before: dict, asked: str | None, shown: b
         notices.append(f"이제 {conditions.TARGETS[state['target']]}의 혜택을 찾아요." + (" 나이와 하는 일 같은 조건은 비웠어요." if cleared else ""))
     if state["earnings"] is not None and state["earnings"] != before["earnings"]:      # 내 월급만 말했을 수 있다
         heard = f"월 {state['earnings']:,}만원을 가족 모두의 소득으로 볼게요." if state["earnings"] else "가족 모두 소득이 없는 것으로 볼게요."
-        notices.append(heard + " 다른 소득이 있으면 합쳐서 말씀해 주세요.")
+        notices.append(heard + " 다른 소득이 있으면 모두 더한 금액으로 다시 말씀해 주세요.")
     words, old = (list(dict.fromkeys(s["terms"] + s["names"])) for s in (state, before))
     if words and words != old:
         notices.append(", ".join(f"‘{w}’" for w in words) + " 같은 말로도 찾아봤어요.")
-    if asked and not _was_answered(asked, before, state):
+    money = [(s["household"], s["earnings"]) for s in (before, state)]
+    corrected = asked in ("household", "earnings") and money[0] != money[1]      # 가족 수를 물었는데 금액을 고쳐 말한 것이다. 질문은 아직 남았다
+    if asked and not corrected and not _was_answered(asked, before, state):
         state = conditions.clean_state({**state, "skipped": [*state["skipped"], asked], "asked": 0})    # 답하지 않은 질문은 다시 묻지 않는다
     elif not asked:
         state = {**state, "asked": 0}

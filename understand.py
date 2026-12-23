@@ -21,11 +21,14 @@ PROMPT = """너는 복지 혜택 챗봇에서 사용자의 말을 조건으로 �
 그다음 조건을 적는다. 각 조건 칸에는 이번 말에서 새로 알게 되거나 바뀐 사실만 {"value": 값, "quote": 근거}로 넣고, 없으면 null을 넣는다. quote는 이번 말에 있는 글자를 그대로 옮긴다. 칸마다 이번 말에 해당하는 내용이 있는지 하나씩 확인한다.
 
 - target: 혜택을 받을 사람. me(본인) parent(부모, 배우자의 부모) child(자녀) spouse(배우자) family(조부모·형제 등 다른 가족). 다른 사람의 이야기를 꺼내면 반드시 채운다. 여러 사람이 나오면 혜택을 찾아 달라고 한 사람이다.
-- 나머지 조건은 모두 target의 사실이다. 말하는 사람이나 다른 가족, 친구의 사실은 넣지 않는다.
+- 나머지 조건은 모두 target의 사실이다. 말하는 사람이나 다른 가족, 친구의 사실은 넣지 않는다. household와 earnings만 target이 사는 집 전체의 이야기다. 따로 사는 사람은 세지 않고 그 소득도 넣지 않는다.
 - region: 사는 곳을 말한 그대로 ("대구 수성구")
 - age: {"low": 작은 나이, "high": 큰 나이}. 52살은 52와 52, 50대는 50과 59
-- household: 함께 사는 사람이 target까지 넣어 모두 몇 명인지. "엄마랑 둘이 살아요"는 2, "저랑 남편, 아이 하나"는 3. 몇 명인지 말하지 않았으면 null
-- earnings: 그 집에서 버는 돈. {"amounts": 만원 단위로 적은 금액들, "per": "month" 또는 "year"}. "월 250 벌어요"는 [250]과 month, "저 200, 남편 300 벌어요"는 [200, 300]과 month, "연봉 3600"은 [3600]과 year, "연금 80만원씩 나와요"는 [80]과 month. 버는 돈이 전혀 없다고 말하면 [0]. 더하거나 나누지 않고 말한 금액을 그대로 적는다. 월세, 병원비, 빚, 대출, 저축, 물건값처럼 버는 돈이 아닌 금액은 넣지 않는다
+- household: 함께 사는 사람이 target까지 넣어 모두 몇 명인지. "엄마랑 둘이 살아요"는 2, "저랑 남편, 아이 하나"는 3. 몇 명인지 말하지 않았으면 null이다. 아이 수만 말한 것도 null
+- earnings: 그 집에서 지금 버는 돈을 사람마다 하나씩. amount는 만원 단위 금액, per는 다달이면 month, 한 해면 year. "월 250 벌어요"는 [{"amount": 250, "per": "month"}], "저 200, 남편은 연봉 6000이요"는 [{"amount": 200, "per": "month"}, {"amount": 6000, "per": "year"}], "연금 80만원씩 나와요"는 [{"amount": 80, "per": "month"}]
+  - 더하거나 나누지 않고 말한 금액을 만원 단위로만 바꾼다. 2,500,000원은 250이다. "200에서 250쯤"처럼 범위로 말하면 큰 금액 하나만 적는다
+  - 버는 사람이 없거나 소득이 전혀 없다고 말하면 [{"amount": 0, "per": "month"}]. "돈이 없어요", "생활비가 부족해요"는 소득이 없다는 말이 아니다
+  - 버는 돈이 아닌 금액은 넣지 않는다: 월세, 보증금, 병원비, 등록금, 물건값, 빚, 대출, 저축, 가게 매출, 받고 싶은 지원금, 예전에 벌던 돈. 시급, 일당, 주급만 말해도 null
 - income: 기준 중위소득 1(50% 이하) 2(51~75%) 3(76~100%) 4(101~200%) 5(200% 초과). "중위소득 80%"처럼 비율을 직접 말했을 때만. 금액으로 짐작하지 않는다
 - job_seeking: 일자리를 찾는 중, 취업 준비 중, 실직해서 구직 중
 - employee: 직장인, 회사에 다님
@@ -70,8 +73,8 @@ def _fact(value: dict) -> dict:
 
 _NUMBER = {"type": "integer"}
 FACTS = {"region": {"type": "string"}, "age": _object({"low": _NUMBER, "high": _NUMBER}),
-         "income": _NUMBER, "household": _NUMBER,      # 금액을 비율보다 뒤에 두어, 한 말에 둘 다 있으면 계산한 것이 이긴다
-         "earnings": _object({"amounts": {"type": "array", "items": _NUMBER}, "per": {"type": "string", "enum": ["month", "year"]}}),
+         "household": _NUMBER, "income": _NUMBER,      # 이 차례로 상태에 넣는다. 한 말에 비율과 금액이 다 있으면 뒤의 금액으로 계산한 것이 이긴다
+         "earnings": {"type": "array", "items": _object({"amount": _NUMBER, "per": {"type": "string", "enum": ["month", "year"]}})},
          **{name: {"type": "boolean"} for name in conditions.STATUS}}
 # 찾는 것을 따로 말하지 않아도 상황 자체가 찾는 것인 경우
 SITUATION_TOPICS = {"job_seeking": "취업", "pregnant": "임신", "newborn": "출산", "pre_founder": "창업"}
@@ -113,10 +116,10 @@ def resolve_region(index, text: str, state: dict) -> list[str] | None:
 
 def _monthly(value) -> int | None:
     """말한 금액들을 더해 한 달 소득(만원)으로 바꾼다. 셈은 AI에게 맡기지 않는다."""
-    amounts, per = (value.get("amounts"), value.get("per")) if isinstance(value, dict) else (None, None)
-    if not isinstance(amounts, list) or not amounts or per not in ("month", "year") or not all(type(a) is int and a >= 0 for a in amounts):
+    entries = [(e.get("amount"), {"month": 1, "year": 12}.get(e.get("per"))) for e in _list(value) if isinstance(e, dict)]
+    if not entries or len(entries) != len(value) or not all(type(amount) is int and amount >= 0 and months for amount, months in entries):
         return None
-    return round(sum(amounts) / (12 if per == "year" else 1))
+    return round(sum(amount / months for amount, months in entries))
 
 
 def _with_fact(index, state: dict, name: str, value) -> dict | None:
@@ -128,14 +131,15 @@ def _with_fact(index, state: dict, name: str, value) -> dict | None:
     if name == "earnings":
         value = _monthly(value)
     if name in ("region", "age", "household", "earnings", "income"):
-        if name == "household" and value != state["household"]:      # 옛 가족 수로 고른 구간과 "혼자 산다"는 말은 버린다
+        if name == "household" and conditions.household_size(state) not in (None, value):      # 옛 가족 수로 고른 구간과 "혼자 산다"는 말은 버린다
             state = without(without(state, "household"), "single_household")
         if name == "income":
             state = {**state, "earnings": None}
         new = conditions.clean_state({**state, name: value})
         return new if new[name] is not None else None
     if name in conditions.STATUS and isinstance(value, bool):
-        if name == "single_household" and state["household"] and (state["household"] == 1) != value:
+        size = conditions.household_size(state)
+        if name == "single_household" and size and (size == 1) != value:
             state = without(state, "household")
         return {**state, "status": {**state["status"], name: value}}
     return None

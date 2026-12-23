@@ -38,6 +38,7 @@ function without(base, field) {
   if (field === 'income') next.earnings = null;
   return next;
 }
+const statuses = s => ({ ...s.status, ...(s.household ? { single_household: s.household === 1 } : {}) });      // 가족 수를 알면 혼자 사는지도 안다
 /* 알던 조건을 바꾸거나 지웠는가? 그러면 앞에서 한 말(need)에 옛 조건이 들어 있을 수 있어 버린다. conditions.py 의 contradicts 와 같은 규칙이다 */
 function contradicts(before, after) {
   const { region, age } = before, r = after.region, a = after.age;
@@ -45,7 +46,7 @@ function contradicts(before, after) {
     || !!region && (!r || region[0] !== r[0] || !!region[1] && region[1] !== r[1])
     || !!age && (!a || a[0] < age[0] || a[1] > age[1])
     || ['household', 'earnings', 'income'].some(name => before[name] !== null && before[name] !== after[name])
-    || Object.entries(before.status).some(([name, yes]) => after.status[name] !== yes);
+    || Object.entries(statuses(before)).some(([name, yes]) => statuses(after)[name] !== yes);
 }
 const ageText = ([low, high]) => low === high ? `${low}세` : high >= 120 ? `${low}세 이상` : low === 0 ? `${high}세 이하` : `${low}~${high}세`;
 
@@ -200,7 +201,7 @@ function addMessage(role, text) {
   return wrap;
 }
 const toBottom = () => { messagesEl.scrollTop = messagesEl.scrollHeight; };
-const hello = () => addMessage('bot', '안녕하세요! 복지 혜택을 함께 찾아 드릴게요.\n예) 부천 사는 28살인데 월세가 부담돼요');
+const hello = () => addMessage('bot', '안녕하세요! 복지 혜택을 함께 찾아 드릴게요.\n예) 부천 사는 28살인데 월세가 부담돼요\n가족 수와 한 달 소득을 말씀하시면 소득 기준도 함께 봐 드려요.');
 
 /* 이유는 작게, 질문은 크게: "나이에 따라 달라져요. 나이가 어떻게 되세요?" */
 function askBox(q) {

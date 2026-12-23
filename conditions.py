@@ -68,10 +68,12 @@ def clean_state(raw: object) -> dict:
     topic = raw.get("topic")
     status = {k: v for k, v in status.items() if k in STATUS and isinstance(v, bool)} if isinstance(status, dict) else {}
     household = raw["household"] if _is_int(raw.get("household"), 1, MAX_HOUSEHOLD) else None
+    if household:                             # 전에 "혼자 산다"고 한 말과 겹치거나 어긋나지 않게 한다
+        status.pop("single_household", None)
     earnings = raw["earnings"] if _is_int(raw.get("earnings"), 0, MAX_EARNINGS) else None
     bracket, percent = raw["income"] if _is_int(raw.get("income"), 1, 5) else None, None
-    if earnings is not None:                  # 금액을 알면 구간은 여기서 계산한 것만 믿는다. 가족 수를 모르면 계산할 수 없다
-        size = household_size({"household": household, "status": status})
+    if earnings is not None:                  # 금액을 알면 구간은 여기서 계산한 것만 믿는다. 가족 수를 모르면 계산할 수 없지만 0원은 몇 명이든 0%다
+        size = household_size({"household": household, "status": status}) or (None if earnings else 1)
         percent = income.percent(size, earnings, income.today()) if size else None
         bracket = income.bracket(percent) if size else None
     return {
@@ -109,7 +111,7 @@ def contradicts(before: dict, after: dict) -> bool:
                 or (region and (not new_region or region[0] != new_region[0] or (region[1] and region[1] != new_region[1])))
                 or (age and (not new_age or new_age[0] < age[0] or new_age[1] > age[1]))
                 or any(before[name] is not None and before[name] != after[name] for name in ("household", "earnings", "income"))
-                or any(after["status"].get(name) != yes for name, yes in before["status"].items()))
+                or any(statuses(after).get(name) != yes for name, yes in statuses(before).items()))
 
 
 def about_birth(state: dict) -> bool:
@@ -194,6 +196,8 @@ def judge(item: dict, state: dict) -> dict[str, str]:
         result["age"] = judge_age(item, state)
     if state["income"]:
         result["income"] = judge_income(item, state)
-    for name, answer in statuses(state).items():
+    for name, answer in state["status"].items():
         result[name] = judge_status(item, name, answer)
+    if state["household"] and (alone := judge_status(item, "single_household", state["household"] == 1)) != "unknown":      # 짐작한 것이라 모르면 '확인 필요'로 보이지 않는다
+        result["single_household"] = alone
     return result

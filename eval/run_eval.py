@@ -88,9 +88,10 @@ def read_message(case: dict) -> dict:
 
 def read_income(case: dict) -> dict:
     """처음 하는 말로 듣는다. 혼자 산다고만 했어도 가족 수 1명으로 센다."""
-    state = understand.parse(chatbot._gov, case["message"], conditions.clean_state({}), None, patient_chat).state
+    update = understand.parse(chatbot._gov, case["message"], conditions.clean_state({}), None, patient_chat)
+    state = update.state
     got = {"household": conditions.household_size(state), "earnings": state["earnings"]}
-    return {"id": case["id"], **got, "right": got == {k: case[k] for k in got}}
+    return {"id": case["id"], **got, "intent": update.intent, "right": update.intent != "unclear" and got == {k: case[k] for k in got}}      # 읽지 못한 답은 틀린 것이다
 
 
 # ---------- 대화 시나리오 ----------

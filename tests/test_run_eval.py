@@ -40,12 +40,16 @@ class PatienceTests(unittest.TestCase):
 
 class IncomeTests(unittest.TestCase):
     def test_family_size_and_earnings_are_compared_with_the_answer(self):
-        reply = {"topic": "월세", "household": {"value": 2, "quote": "둘이"}, "earnings": {"value": {"amounts": [250], "per": "month"}, "quote": "월 250"}}
+        reply = {"topic": "월세", "household": {"value": 2, "quote": "둘이"}, "earnings": {"value": [{"amount": 250, "per": "month"}], "quote": "월 250"}}
         with mock.patch.object(run_eval, "patient_chat", return_value=(json.dumps(reply, ensure_ascii=False), 1, "fake")):
             row = run_eval.read_income({"id": "I01", "message": "둘이 살고 월 250 벌어요", "household": 2, "earnings": 250})
             alone = run_eval.read_income({"id": "I02", "message": "월세가 50만원이에요", "household": None, "earnings": None})
-        self.assertEqual(row, {"id": "I01", "household": 2, "earnings": 250, "right": True})
+        self.assertEqual(row, {"id": "I01", "household": 2, "earnings": 250, "intent": "search", "right": True})
         self.assertEqual((alone["earnings"], alone["right"]), (None, True))      # 근거가 없는 답은 understand 가 버린다
+
+    def test_unreadable_reply_is_not_a_right_answer(self):
+        with mock.patch.object(run_eval, "patient_chat", return_value=("{깨진", 1, "fake")):
+            self.assertFalse(run_eval.read_income({"id": "I04", "message": "월세가 50만원이에요", "household": None, "earnings": None})["right"])
 
     def test_living_alone_counts_as_one(self):
         reply = {"topic": "없음", "single_household": {"value": True, "quote": "혼자"}}

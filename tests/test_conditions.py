@@ -74,6 +74,13 @@ class FamilyTests(unittest.TestCase):
             with self.subTest(values=values):
                 self.assertEqual(conditions.judge(alone, state(**values)), expected)
         self.assertNotIn("single_household", state(household=1)["status"])      # 화면의 조건 표시는 "가족 1명" 하나면 된다
+        for said in (True, False):                # 전에 한 말과 겹치거나 어긋나면 가족 수를 믿는다
+            self.assertEqual(state(household=1, status={"single_household": said, "no_house": True})["status"], {"no_house": True})
+
+    def test_a_guess_from_the_family_size_is_not_shown_as_something_to_check(self):
+        """네 식구라고 말한 사람의 카드에 '1인가구 확인 필요'가 붙으면 못 알아들은 것처럼 보인다"""
+        self.assertEqual(conditions.judge(item(cond=False), state(household=4)), {})
+        self.assertEqual(conditions.judge(item(cond=False), state(status={"single_household": False})), {"single_household": "unknown"})      # 직접 답한 것은 전과 같다
 
     def test_family_size(self):
         for values, expected in (({"household": 3}, 3), ({"status": {"single_household": True}}, 1), ({"status": {"single_household": False}}, None), ({}, None)):
@@ -121,6 +128,8 @@ class ContradictTests(unittest.TestCase):
             with self.subTest(change=change):
                 self.assertTrue(conditions.contradicts(state(**money), state(**{**money, **change})))
         self.assertFalse(conditions.contradicts(state(earnings=0), state(earnings=0, household=2)))      # 새로 알게 된 것은 괜찮다
+        alone = state(status={"single_household": True})
+        self.assertEqual([conditions.contradicts(alone, state(household=n)) for n in (1, 2)], [False, True])
 
     def test_adding_or_narrowing_is_fine(self):
         self.assertFalse(conditions.contradicts(state(), state(**self.BEFORE)))
@@ -165,6 +174,7 @@ class CleanStateTests(unittest.TestCase):
     def test_income_is_worked_out_from_family_size_and_earnings(self):
         self.assertEqual(self.income_of(household=2, earnings=250), (2, 60))
         self.assertEqual(self.income_of(household=4, earnings=0), (1, 0))            # 소득이 없는 것은 모르는 것이 아니다
+        self.assertEqual(self.income_of(earnings=0), (1, 0))                         # 0원은 가족이 몇 명이든 0%다
         self.assertEqual(self.income_of(status={"single_household": True}, earnings=200), (3, 78))      # 혼자 산다고 했으면 1명이다
 
     def test_income_waits_for_the_family_size(self):

@@ -79,7 +79,7 @@ def choose(index, state: dict) -> Question | None:
     hits = matcher.rank(index, state)
     if not state["topic"] and "topic" not in state["skipped"]:
         return Question("topic", OPTIONS["topic"], TOP_N, len(hits))     # 무엇을 찾는지 모르면 그것부터 묻는다
-    if state["earnings"] is not None and not conditions.household_size(state) and "household" not in state["skipped"]:
+    if state["earnings"] and not conditions.household_size(state) and "household" not in state["skipped"]:
         return Question("household", FAMILY, 0, len(hits))               # 버는 돈만으로는 소득 기준에 맞는지 알 수 없다
     if len(hits) <= MIN_CANDIDATES:
         return None
@@ -98,6 +98,7 @@ def choose(index, state: dict) -> Question | None:
         if change >= MIN_CHANGE and (best is None or change > best.change):
             best = Question(field, OPTIONS[field], change, len(hits))
     # 소득은 먼저 묻지 않는다. 가족 수를 말한 사람에게만 다른 질문이 끝난 뒤에 묻는다
-    if best is None and state["household"] and state["earnings"] is None and not state["income"] and "earnings" not in state["skipped"]:
-        return Question("earnings", _earnings_options(state["household"]), 0, len(hits))
+    size = conditions.household_size(state)
+    if best is None and size and state["earnings"] is None and not state["income"] and "earnings" not in state["skipped"]:
+        return Question("earnings", _earnings_options(size), 0, len(hits))
     return best
