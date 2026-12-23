@@ -1,8 +1,10 @@
 """고른 혜택을 읽고 가장 맞는 것과 함께 살펴볼 것을 가르는 테스트. AI 응답은 가짜 JSON을 쓴다."""
+import datetime
 import json
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -15,7 +17,7 @@ from matcher import Hit  # noqa: E402
 
 def item(n, **values):
     return {"id": f"b{n}", "name": f"혜택 {chr(0xAC00 + n)}", "summary": "요약", "target": "대상 글", "benefit": "매달 20만원", "org": "보건복지부",
-            "org_type": "중앙행정기관", "views": 0, "source": "정부24", "cond": None, **values}
+            "org_type": "중앙행정기관", "deadline": "상시", "views": 0, "source": "정부24", "cond": None, **values}
 
 
 ITEMS = [item(n) for n in range(6)]                 # 앞의 넷을 고르고, 나머지 둘은 고르지 않은 후보
@@ -47,9 +49,10 @@ class ConfirmTests(unittest.TestCase):
         got = self.check([2, 3, 1, 0])
         self.assertEqual((got.best, got.maybe, got.dropped, got.text, got.tokens, got.done), ([PICKS[1]], [PICKS[0]], PICKS[2:], "골랐어요.", 30, True))
 
-    def test_at_most_two_at_the_top_and_the_rest_are_not_lost(self):
-        got = self.check([3, 3, 3, 2])
-        self.assertEqual((got.best, got.maybe), (PICKS[:2], PICKS[2:]))
+    def test_only_one_at_the_top_and_the_rest_are_not_lost(self):
+        """실제 Gemini로 재니 첫째는 95%, 둘째는 89%가 맞았다. 둘째부터는 아래 칸의 맨 앞에 둔다"""
+        got = self.check([2, 3, 2, 3])
+        self.assertEqual((got.best, got.maybe), ([PICKS[1]], [PICKS[3], PICKS[0], PICKS[2]]))
 
     def test_nothing_sure_leaves_the_top_empty_without_ai_text(self):
         got = self.check([2, 1, 2, 0])
@@ -111,6 +114,24 @@ class ConfirmTests(unittest.TestCase):
             with self.subTest(said=said):
                 self.assertEqual(self.check([3], said, question="무주택이세요?").text, expected)
         self.assertNotIn("무주택이세요?", self.sent)
+
+    def test_ai_is_told_today_and_the_deadline(self):
+        """날짜를 모르면 이미 끝난 사업을 가려낼 수 없다"""
+        index = gov.GovIndex([item(0, deadline="2023년 가입자까지")])
+        with mock.patch.object(confirm.cards, "today", return_value=datetime.date(2026, 12, 23)):
+            self.check([3], index=index, picks=PICKS[:1], pool=PICKS[:1])
+        self.assertIn("[오늘] 2026-12-23", self.sent)
+        self.assertIn("기한: 2023년 가입자까지", self.sent)
+
+    def test_closed_benefit_never_goes_to_the_top(self):
+        """AI가 3점을 주어도 접수가 끝났으면 지금 신청할 수 없다"""
+        index = gov.GovIndex([item(0, deadline="2026. 4. 1. ~ 2026. 5. 6."), item(1)])
+        with mock.patch.object(confirm.cards, "today", return_value=datetime.date(2026, 12, 23)):
+            got = self.check([3, 3], index=index, picks=PICKS[:2], pool=PICKS[:2])
+            self.assertEqual((got.best, got.maybe), ([PICKS[1]], [PICKS[0]]))
+            self.assertIn("(접수 끝남)", self.sent)
+            got = self.check([1, 2], index=index, picks=PICKS[:2], pool=PICKS[:2])
+            self.assertEqual(got.dropped, [PICKS[0]])      # 접수가 끝났다고 점수가 오르지는 않는다
 
     def test_ai_reads_the_whole_content_of_each_pick(self):
         index = gov.GovIndex([item(0, cond={"age": [65, 120], "flags": []}), item(1, org="경기도 부천시", org_type="시군구"), item(2, source="복지로", target="검색용 주제")])

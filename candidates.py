@@ -5,6 +5,7 @@
 2. 낱말표         일상말('난방비')에 이어진 정책말('에너지바우처')이 든 혜택
 3. 함께 나오는 말  1번 앞쪽 혜택들에 유난히 자주 나오는 글자가 든 혜택. 낱말표에 없는 말도 자료가 스스로 이어 준다
 4. 대표 제도      많이 찾는 전국 제도
+여기에 안전망(SAFETY_NET)을 늘 덧붙인다.
 """
 import math
 import re
@@ -29,6 +30,10 @@ KEEP, POPULAR = 300, 60                  # 목록마다 앞의 몇 개까지 쓸
 # 이름에 특정 대상이 드러난 혜택. 그렇다고 말하지 않은 사람의 대표 제도에서 뺀다
 RARE = re.compile(r"의사상자|유공자|성실납세|병역명문|원자폭탄|원폭|보훈|참전|북한이탈|새터민|특수임무|고엽제|5\.?18|4\.?19|한센|일본군|납북|이통장|통장|의용소방"
                   r"|장애인|다문화|농업인|어업인|임업인")
+
+# 급한 사정이면 무엇 때문이든 도움이 되는 전국 제도. "세금이 밀려 통장이 막혔어요"처럼 글자가 겹치지 않아도 AI가 볼 수 있게 한다
+SAFETY_NET = ("긴급복지 생계지원", "긴급복지 의료지원", "긴급복지 주거지원", "무료 법률상담 서비스(국민)", "무료법률구조", "재난적 의료비 지원 사업", "생계급여",
+              "주거급여 (맞춤형 급여)", "의료급여 (의료급여)", "국민취업지원제도", "개인채무조정", "전국민 마음투자 지원", "일상돌봄 서비스")
 
 
 def _squash(text: str) -> str:
@@ -154,7 +159,10 @@ def build(index, ranked: list[Hit], state: dict) -> list[Hit]:
     for weight, found in zip(WEIGHTS, lists):
         for rank, i in enumerate(found):
             merged[i] += weight / (RANK_SMOOTH + rank)
-    chosen, size, national = [], 0, set()
+    wanted = {_squash(name) for name in SAFETY_NET}
+    safety = {ready.names[i]: i for i in reversed(ready.national) if ready.names[i] in wanted and i in usable}      # 이름이 같으면 많이 찾는 것
+    chosen, national = [], set()
+    size = sum(len(_row(10, index.items[i], False)) for i in safety.values())      # 안전망의 자리를 먼저 비워 둔다
     for i in sorted(merged, key=lambda i: (-merged[i], i)):
         if not ready.regional[i]:                        # 정부24와 복지로에 따로 실린 같은 제도는 앞의 것만 보인다
             if ready.names[i] in national:
@@ -164,4 +172,4 @@ def build(index, ranked: list[Hit], state: dict) -> list[Hit]:
         if size > LIMIT:
             break
         chosen.append(Hit(i, merged[i], usable[i]))
-    return chosen
+    return chosen + [Hit(i, 0.0, usable[i]) for name, i in safety.items() if name not in national]

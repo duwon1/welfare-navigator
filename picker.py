@@ -83,6 +83,7 @@ def pick(index, pool: list[Hit], state: dict, message: str, total: int, chat) ->
         answer = {}
     if not isinstance(answer.get("picks"), list):
         raise llm.LLMUnavailable("읽을 수 없는 답")
-    direct = [p.get("number") for p in answer["picks"] if isinstance(p, dict) and p.get("fit") == DIRECT]
-    numbers = [n for n in direct if type(n) is int and 1 <= n <= len(pool)]      # 없는 번호는 버린다
+    by_fit = {fit: [p["number"] for p in answer["picks"] if isinstance(p, dict) and p.get("fit") == fit
+                    and type(p.get("number")) is int and 1 <= p["number"] <= len(pool)] for fit in (DIRECT, SIMILAR)}      # 없는 번호는 버린다
+    numbers = by_fit[DIRECT] or by_fit[SIMILAR]      # "직접"이 없으면 비슷한 것이라도 넘겨 확인 단계에서 가린다
     return Pick([pool[n - 1] for n in dict.fromkeys(numbers)][:SHOW], tokens)

@@ -111,20 +111,23 @@ def _is_over(text: str, today: date) -> bool:
     return bool(days) and max(days) < today and not NO_END_RE.match(text[end:])
 
 
-def _closed(item: dict, today: date) -> bool:
-    if _is_over(item["deadline"], today):
+def today() -> date:
+    return datetime.now(timezone(timedelta(hours=9))).date()      # 한국 날짜
+
+
+def is_closed(item: dict, on: date) -> bool:
+    if _is_over(item["deadline"], on):
         return True
     texts = (IF_CLOSED_RE.sub("", " ".join((item[field] or "").split())) for field in ("name", "summary", "benefit", "deadline"))
     return any(CLOSED_RE.search(text) for text in texts)
 
 
-def make(item: dict, judged: dict[str, str], today: date | None = None) -> dict:
-    today = today or datetime.now(timezone(timedelta(hours=9))).date()      # 한국 날짜
+def make(item: dict, judged: dict[str, str], on: date | None = None) -> dict:
     labels = lambda result: [conditions.FIELD_LABELS[k] for k, v in judged.items() if v == result]
     first_category = (item.get("category") or "").split("||")[0]
     return {"id": item["id"], "name": item["name"], "link": item["link"], "org": item["org"],
             "kind": next((kind for word, kind in KINDS if word in first_category), "etc"),
             "summary": _short(item["summary"] or item["benefit"], MAX_SUMMARY), "amount": amount(item), "how": _how(item["how_to_apply"]),
             "deadline": DEADLINE.get(item["deadline"]) or _short(item["deadline"], MAX_DEADLINE), "contact": _contact(item["phone"]),
-            "closed": _closed(item, today),
+            "closed": is_closed(item, on or today()),
             "matched": labels("match"), "to_check": labels("unknown")}

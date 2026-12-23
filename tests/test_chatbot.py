@@ -67,7 +67,7 @@ class TurnTests(TurnBase):
 
     def test_first_message_already_shows_benefits_and_one_question(self):
         r = self.turn({"message": "월세가 부담돼요"}, self.MONTHLY, picked(1, 2, 3, text="월세 지원을 찾았어요. 나이가 어떻게 되세요?"))
-        self.assertEqual((r["mode"], len(r["hits"]), len(r["maybe"]), r["total"], r["tokens"]), ("ai", 2, 1, 13, 120))
+        self.assertEqual((r["mode"], len(r["hits"]), len(r["maybe"]), r["total"], r["tokens"]), ("ai", 1, 2, 13, 120))
         self.assertEqual(r["answer"], "월세 지원을 찾았어요.\n" + chatbot.QUESTION_TEXT["age"])
         self.assertEqual(r["question"]["field"], "age")
         self.assertTrue(r["question"]["options"])
@@ -105,7 +105,7 @@ class TurnTests(TurnBase):
 
     def test_only_picked_benefits_are_shown(self):
         r = self.turn({"message": "월세가 부담돼요"}, self.MONTHLY, picked(2, 1))
-        self.assertEqual((len(r["hits"]), r["others"], r["total"], r["mode"]), (2, [], 13, "ai"))
+        self.assertEqual((len(r["hits"]), len(r["maybe"]), r["others"], r["total"], r["mode"]), (1, 1, [], 13, "ai"))
 
     def test_sure_and_unsure_benefits_are_shown_apart(self):
         r = self.turn({"message": "월세가 부담돼요"}, self.MONTHLY, picked(1, 2, 3, scores=[2, 3, 1]))
@@ -167,7 +167,7 @@ class TurnTests(TurnBase):
 
     def test_plain_answer_tells_how_many_were_picked(self):
         r = self.turn({"state": state(topic="월세")}, picked(1, 2, text="받을 수 있습니다."))
-        self.assertTrue(r["answer"].startswith("‘월세’ 관련 혜택 13개 중에서 가장 맞는 혜택 2개를 찾았어요."))
+        self.assertTrue(r["answer"].startswith("‘월세’ 관련 혜택 13개 중에서 가장 맞는 혜택 1개를 찾았어요."))
 
     def test_unknown_condition_is_marked_to_check(self):
         r = self.turn({"state": state(topic="월세", region=["경기도", ""], age=[25, 40])}, picked(1, 2, 3, 4))

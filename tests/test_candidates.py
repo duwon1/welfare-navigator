@@ -29,6 +29,10 @@ ITEMS = [
     item("housework", "가사지원 서비스", "세탁과 가사간병", org="경기도 부천시", org_type="시군구"),
     item("allowance", "근로·자녀장려금", "일하는 가구에 드리는 난방비 보탬", org="국세청"),
     item("allowance2", "근로ㆍ자녀 장려금", "일하는 가구에 드리는 난방비 보탬", org="재정경제부", source="복지로"),
+    # 맨 뒤에 두어 대표 제도에 들지 못하게 한다
+    item("urgent", "긴급복지 생계지원", "갑자기 어려워진 집에 드리는 돈"),
+    item("urgent_local", "긴급복지 생계지원", "갑자기 어려워진 집에 드리는 돈", org="경기도 부천시", org_type="시군구"),
+    item("young", "재난적 의료비 지원 사업", "큰 병원비", cond={"age": [0, 7], "flags": []}),
 ]
 INDEX = gov.GovIndex(ITEMS)
 
@@ -60,6 +64,19 @@ class CandidateTests(unittest.TestCase):
 
     def test_popular_national_benefits_are_always_offered(self):
         self.assertIn("famous", build())
+
+    def test_safety_net_is_always_offered(self):
+        """"세금이 밀려 통장이 막혔어요"처럼 급한 말은 긴급복지와 글자가 겹치지 않는다"""
+        for topic in ("난방비", "통장 압류", "긴급복지 생계지원"):
+            with self.subTest(topic):
+                self.assertEqual(build(topic=topic).count("urgent"), 1)
+        self.assertNotIn("young", build(topic="통장 압류"))      # 나이가 어긋나면 안전망이라도 뺀다
+
+    def test_safety_net_stays_within_the_letter_limit(self):
+        state = conditions.clean_state({"topic": "난방비"})
+        hits = candidates.build(INDEX, matcher.rank(INDEX, state), state)
+        self.assertIn("urgent", [INDEX.items[h.idx]["id"] for h in hits])
+        self.assertLessEqual(len("".join(candidates.describe(INDEX, hits))), candidates.LIMIT)
 
     def test_benefits_that_do_not_fit_stay_out(self):
         got = build()
