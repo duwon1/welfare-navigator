@@ -37,8 +37,13 @@ def understood(**reply):
     return json.dumps({"intent": "search", "set": [], "topic": None, **reply}, ensure_ascii=False), 50, "m"
 
 
-def picked(*numbers, text="골랐어요."):
-    return json.dumps({"picks": [{"number": n, "gives": "", "fit": "직접"} for n in numbers], "text": text}, ensure_ascii=False), 40, "m"
+def picked(*numbers, text="골랐어요.", scores=None):
+    """고르기와 확인, 두 번의 답. 점수를 적지 않으면 모두 3점(가장 맞는 혜택)이다. 고른 것이 없으면 확인하지 않는다."""
+    replies = [(json.dumps({"picks": [{"number": n, "gives": "", "fit": "직접"} for n in numbers]}, ensure_ascii=False), 40, "m")]
+    if numbers:
+        checks = [{"number": n, "outcome": "", "score": s} for n, s in enumerate(scores or [3] * len(numbers), 1)]
+        replies.append((json.dumps({"want": "", "checks": checks, "text": text}, ensure_ascii=False), 30, "m"))
+    return replies
 
 
 class TurnBase(unittest.TestCase):
@@ -52,7 +57,8 @@ class TurnBase(unittest.TestCase):
 
     def turn(self, data, *replies):
         """replies: AI가 차례로 돌려줄 답. 모자라면 테스트가 실패한다."""
-        with mock.patch.object(chatbot.llm, "chat", side_effect=list(replies)) as self.ai:
+        replies = [one for reply in replies for one in (reply if isinstance(reply, list) else [reply])]
+        with mock.patch.object(chatbot.llm, "chat", side_effect=replies) as self.ai:
             return chatbot.turn(data)
 
 
@@ -61,7 +67,7 @@ class TurnTests(TurnBase):
 
     def test_first_message_already_shows_benefits_and_one_question(self):
         r = self.turn({"message": "월세가 부담돼요"}, self.MONTHLY, picked(1, 2, 3, text="월세 지원을 찾았어요. 나이가 어떻게 되세요?"))
-        self.assertEqual((r["mode"], len(r["hits"]), r["total"], r["tokens"]), ("ai", 3, 13, 90))
+        self.assertEqual((r["mode"], len(r["hits"]), len(r["maybe"]), r["total"], r["tokens"]), ("ai", 2, 1, 13, 120))
         self.assertEqual(r["answer"], "월세 지원을 찾았어요.\n" + chatbot.QUESTION_TEXT["age"])
         self.assertEqual(r["question"]["field"], "age")
         self.assertTrue(r["question"]["options"])
@@ -70,7 +76,7 @@ class TurnTests(TurnBase):
     def test_one_message_counts_once_toward_the_daily_limit(self):
         with mock.patch.dict("os.environ", {"AI_DAILY_LIMIT": "1"}):
             r = self.turn({"message": "월세"}, self.MONTHLY, picked(1))
-        self.assertEqual((r["mode"], self.ai.call_count), ("ai", 2))
+        self.assertEqual((r["mode"], self.ai.call_count), ("ai", 3))
         with mock.patch.dict("os.environ", {"AI_DAILY_LIMIT": "1"}):
             self.assertFalse(limits.take_daily())
 
@@ -101,11 +107,29 @@ class TurnTests(TurnBase):
         r = self.turn({"message": "월세가 부담돼요"}, self.MONTHLY, picked(2, 1))
         self.assertEqual((len(r["hits"]), r["others"], r["total"], r["mode"]), (2, [], 13, "ai"))
 
-    def test_button_calls_ai_once_and_the_same_state_uses_the_cache(self):
+    def test_sure_and_unsure_benefits_are_shown_apart(self):
+        r = self.turn({"message": "월세가 부담돼요"}, self.MONTHLY, picked(1, 2, 3, scores=[2, 3, 1]))
+        self.assertEqual(([h["id"] for h in r["hits"]], [h["id"] for h in r["maybe"]], r["others"]), (["y1"], ["y0"], []))
+
+    def test_nothing_sure_is_said_honestly(self):
+        r = self.turn({"message": "월세가 부담돼요"}, self.MONTHLY, picked(1, 2, scores=[2, 2], text="딱 맞는 혜택이에요."))
+        self.assertEqual((r["hits"], len(r["maybe"]), r["others"]), ([], 2, []))
+        self.assertIn("확실히 맞는 혜택은 찾지 못했어요", r["answer"])
+
+    def test_every_pick_turned_down_shows_related_benefits(self):
+        r = self.turn({"message": "월세가 부담돼요"}, self.MONTHLY, picked(1, 2, scores=[1, 0]))
+        self.assertEqual((r["hits"], r["maybe"], len(r["others"]), r["total"]), ([], [], 4, 13))
+        self.assertIn("딱 맞는 혜택을 고르지 못했어요", r["answer"])
+
+    def test_failed_check_keeps_the_picks_but_not_as_sure(self):
+        r = self.turn({"message": "월세가 부담돼요"}, self.MONTHLY, picked(1, 2)[0], llm.LLMUnavailable("한도"))
+        self.assertEqual((r["mode"], r["hits"], len(r["maybe"])), ("ai", [], 2))
+
+    def test_button_calls_ai_twice_and_the_same_state_uses_the_cache(self):
         data = {"state": state(topic="월세", age=[20, 29], asked=1)}
         r = self.turn(data, picked(1, 2, 3, 4))
-        self.assertEqual((self.ai.call_count, r["mode"], r["tokens"]), (1, "ai", 40))
-        self.assertTrue(all("어르신" not in h["name"] for h in r["hits"]))
+        self.assertEqual((self.ai.call_count, r["mode"], r["tokens"]), (2, "ai", 70))
+        self.assertTrue(all("어르신" not in h["name"] for h in r["hits"] + r["maybe"]))
         self.assertEqual(r["hits"][0]["matched"], ["나이"])
         self.assertEqual((self.turn(data)["mode"], self.ai.call_count), ("cache", 0))
 
@@ -135,7 +159,7 @@ class TurnTests(TurnBase):
 
     def test_unknown_condition_is_marked_to_check(self):
         r = self.turn({"state": state(topic="월세", region=["경기도", ""], age=[25, 40])}, picked(1, 2, 3, 4))
-        checks = {h["id"]: h["to_check"] for h in r["hits"]}
+        checks = {h["id"]: h["to_check"] for h in r["hits"] + r["maybe"]}
         self.assertTrue(any("나이" in c for c in checks.values()))
 
     def test_unanswered_question_is_not_repeated(self):
@@ -302,7 +326,7 @@ class CacheTests(TurnBase):
     def test_different_state_does_not_share_the_cache(self):
         self.turn({"message": "월세"}, TurnTests.MONTHLY, picked(1))
         self.turn({"message": "월세", "state": state(age=[28, 28])}, TurnTests.MONTHLY, picked(1))
-        self.assertEqual(self.ai.call_count, 2)
+        self.assertEqual(self.ai.call_count, 3)
 
 
 class NoDataTests(unittest.TestCase):

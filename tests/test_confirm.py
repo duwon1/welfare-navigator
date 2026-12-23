@@ -1,0 +1,116 @@
+"""고른 혜택을 읽고 가장 맞는 것과 함께 살펴볼 것을 가르는 테스트. AI 응답은 가짜 JSON을 쓴다."""
+import json
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import conditions  # noqa: E402
+import confirm  # noqa: E402
+import gov  # noqa: E402
+import llm  # noqa: E402
+from matcher import Hit  # noqa: E402
+
+
+def item(n, **values):
+    return {"id": f"b{n}", "name": f"혜택 {chr(0xAC00 + n)}", "summary": "요약", "target": "대상 글", "benefit": "매달 20만원", "org": "보건복지부",
+            "org_type": "중앙행정기관", "views": 0, "source": "정부24", "cond": None, **values}
+
+
+ITEMS = [item(n) for n in range(6)]
+INDEX = gov.GovIndex(ITEMS)
+PICKS = [Hit(n, 100.0 - n, {}) for n in range(4)]
+NAMES = [ITEMS[h.idx]["name"] for h in PICKS]
+
+
+def state(**values):
+    return conditions.clean_state({"topic": "생활비", **values})
+
+
+class ConfirmTests(unittest.TestCase):
+    def check_raw(self, reply, message="생활비가 걱정이에요", question="", st=None, index=INDEX, picks=PICKS):
+        def chat(messages, **kwargs):
+            self.sent, self.options = "\n".join(m["content"] for m in messages), kwargs
+            if isinstance(reply, Exception):
+                raise reply
+            return reply, 30, "fake"
+        return confirm.check(index, picks, st or state(), message, 39, question, chat)
+
+    def check(self, scores, text="골랐어요.", **kwargs):
+        """scores: 후보 번호 순서대로 매긴 점수"""
+        rows = [{"number": n, "outcome": "", "score": s} for n, s in enumerate(scores, 1)]
+        return self.check_raw(json.dumps({"want": "", "checks": rows, "text": text}, ensure_ascii=False), **kwargs)
+
+    def test_only_sure_ones_go_to_the_top_and_poor_ones_are_dropped(self):
+        got = self.check([2, 3, 1, 0])
+        self.assertEqual((got.best, got.maybe, got.text, got.tokens), ([PICKS[1]], [PICKS[0]], "골랐어요.", 30))
+
+    def test_at_most_two_at_the_top_and_the_rest_are_not_lost(self):
+        got = self.check([3, 3, 3, 2])
+        self.assertEqual((got.best, got.maybe), (PICKS[:2], PICKS[2:]))
+
+    def test_nothing_sure_leaves_the_top_empty_without_ai_text(self):
+        got = self.check([2, 1, 2, 0])
+        self.assertEqual((got.best, got.maybe, got.text), ([], [PICKS[0], PICKS[2]], ""))
+
+    def test_unchecked_benefits_are_never_called_sure(self):
+        """확인하지 못했으면 버리지도, 확실하다고 하지도 않는다"""
+        for reply in (llm.LLMUnavailable("한도"), "엉뚱한 말", '{"checks": "3"}', "[1]"):
+            with self.subTest(reply=reply):
+                got = self.check_raw(reply)
+                self.assertEqual((got.best, got.maybe, got.text), ([], PICKS, ""))
+        self.assertEqual((self.check([3]).best, self.check([3]).maybe), (PICKS[:1], PICKS[1:]))      # 점수를 빠뜨린 후보
+
+    def test_strange_scores_and_numbers_are_ignored(self):
+        rows = [{"number": 9, "score": 3}, {"number": True, "score": 3}, {"number": 2, "score": "3"}, "x", {"number": 1, "score": 3}, {"number": 1, "score": 0}]
+        got = self.check_raw(json.dumps({"checks": rows, "text": "골랐어요."}, ensure_ascii=False))
+        self.assertEqual((got.best, got.maybe), (PICKS[:1], PICKS[1:]))
+
+    def test_unusable_text_is_dropped_but_benefits_stay(self):
+        for bad in ("받을 수 있습니다.", "매달 20만원이에요.", f"{NAMES[1]}도 있어요.", f"{NAMES[1].replace(' ', '')}도 있어요.", "", None,
+                    "받으실 수 있는 혜택을 골라 봤어요.", "지원받으실 수 있을 거예요."):
+            with self.subTest(bad=bad):
+                got = self.check([3, 2, 0, 0], bad)
+                self.assertEqual((got.best, got.maybe, got.text), ([PICKS[0]], [PICKS[1]], ""))
+
+    def test_numbers_the_user_or_the_code_knows_are_allowed(self):
+        text = f"39개 중에서 2개를 골랐어요. {NAMES[0]}부터 보세요."
+        self.assertEqual(self.check([3, 3], text).text, text)
+        self.assertEqual(self.check([3], "월세 50만원이 부담되시는군요.", message="월세 50만원이 부담돼요").text, "월세 50만원이 부담되시는군요.")
+
+    def test_amount_is_not_allowed_just_because_the_age_has_the_same_number(self):
+        twenties = state(age=[20, 29])
+        for bad in ("매달 20만원씩 드려요.", "20 % 할인해요.", "20개월 동안 지원해요."):
+            with self.subTest(bad=bad):
+                self.assertEqual(self.check([3], bad, st=twenties).text, "")
+        self.assertEqual(self.check([3], "20대시군요. 골라 봤어요.", st=twenties).text, "20대시군요. 골라 봤어요.")
+        for bad in ("월세 50만원을 지원하는 혜택이에요.", "28살이신 분께 도움이 될 거예요."):      # 앞에서 한 말의 숫자는 자료에 있는 숫자가 아니다
+            self.assertEqual(self.check([3], bad, message="", st=state(need="28살인데 월세 50만원이 부담돼요")).text, "")
+
+    def test_telling_to_check_is_not_a_promise(self):
+        text = "받을 수 있는지는 공식 사이트에서 확인해 주세요."
+        self.assertEqual(self.check([3], text).text, text)
+
+    def test_other_name_inside_the_best_name_is_fine(self):
+        index = gov.GovIndex([item(1, name="첫만남이용권 지원"), item(2, name="첫만남이용권")])
+        self.assertEqual(self.check([3, 2], "첫만남이용권 지원이 있어요.", index=index, picks=PICKS[:2]).text, "첫만남이용권 지원이 있어요.")
+
+    def test_only_the_question_of_the_buttons_is_asked(self):
+        for said, expected in (("골랐어요.", "골랐어요.\n무주택이세요?"), ("많이 부담되시죠? 골랐어요.", "많이 부담되시죠? 골랐어요.\n무주택이세요?"),
+                               ("골랐어요. 혼자 사세요?", "골랐어요.\n무주택이세요?"), ("혼자 사세요?", "")):
+            with self.subTest(said=said):
+                self.assertEqual(self.check([3], said, question="무주택이세요?").text, expected)
+        self.assertNotIn("무주택이세요?", self.sent)
+
+    def test_ai_reads_the_whole_content_of_each_pick(self):
+        index = gov.GovIndex([item(0, cond={"age": [65, 120], "flags": []}), item(1, org="경기도 부천시", org_type="시군구"), item(2, source="복지로", target="검색용 주제")])
+        self.check([3, 3, 3], index=index, picks=PICKS[:3], st=state(age=[70, 70]))
+        for expected in ("[사용자의 말] 생활비가 걱정이에요", "나이: 70세", "내용: 요약 / 매달 20만원", "대상: 대상 글", "65~120세", "보건복지부 (전국)", "경기도 부천시 (이 지역만)"):
+            self.assertIn(expected, self.sent)
+        self.assertNotIn("검색용 주제", self.sent)
+        self.assertEqual(self.options["schema"], confirm.SCHEMA)
+
+
+if __name__ == "__main__":
+    unittest.main()

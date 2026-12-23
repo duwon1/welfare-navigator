@@ -70,6 +70,8 @@ svg { display: block; flex: none; }
 .found { display: flex; flex-direction: column; gap: 12px; }
 .found h2 { font-size: 1.2rem; font-weight: 800; }
 .found h2 em { font-style: normal; color: var(--blue-deep); }
+.found h2.part { font-size: 1.05rem; margin-top: 6px; }
+.found .hint { color: var(--sub); font-size: .95rem; margin-top: -8px; }
 .cards { display: flex; flex-direction: column; gap: 12px; }
 .card { background: var(--card); border-radius: 24px; padding: 18px; display: grid; grid-template-columns: 48px minmax(0, 1fr); column-gap: 14px; }
 .icon { width: 48px; height: 48px; border-radius: 15px; display: grid; place-items: center; background: #e9edf3; color: var(--sub); }

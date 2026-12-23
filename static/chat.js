@@ -181,11 +181,13 @@ function showResult(node, home) {
   resultsEl.scrollTop = 0;
 }
 
+/* AI가 고른 혜택: 내용까지 읽고 확인한 것(hits)과 확실하지 않은 것(maybe) */
+const picksOf = data => [...data.hits, ...data.maybe];
 function foundTitle(data) {
   const title = el('h2');
   if (data.loose) title.textContent = '찾는 내용과 다를 수 있어요';
-  else if (!data.hits.length) title.textContent = '관련 있을 수 있는 혜택';
-  else title.append(`${data.total}개 중에서 AI가 `, el('em', '', `${data.hits.length}개`), '를 골랐어요');
+  else if (!picksOf(data).length) title.textContent = '관련 있을 수 있는 혜택';
+  else title.append(`${data.total}개 중에서 AI가 `, el('em', '', `${picksOf(data).length}개`), '를 골랐어요');
   return title;
 }
 function cardList(hits) {
@@ -196,13 +198,14 @@ function cardList(hits) {
 function makeResult(data) {
   const found = el('div', 'found');
   found.append(foundTitle(data));
-  if (data.hits.length) found.append(cardList(data.hits));
-  if (data.total > data.hits.length) addRelated(found, data);
+  if (data.hits.length) found.append(...(data.loose ? [] : [el('h2', 'part', '가장 맞는 혜택')]), cardList(data.hits));
+  if (data.maybe.length) found.append(el('h2', 'part', '함께 살펴볼 혜택'), el('p', 'hint', '꼭 맞는지는 확실하지 않아요. 자세한 내용을 확인해 보세요.'), cardList(data.maybe));
+  if (data.total > picksOf(data).length) addRelated(found, data);
   return found;
 }
 /* AI가 고르지 않은 혜택. 고른 것이 있으면 버튼을 눌러야 보이고, 하나도 없으면 처음부터 보인다 */
 function addRelated(found, data) {
-  const base = data.state, exclude = data.hits.map(h => h.id), left = data.total - exclude.length, cards = el('div', 'cards');
+  const base = data.state, exclude = picksOf(data).map(h => h.id), left = data.total - exclude.length, cards = el('div', 'cards');
   let offset = 0;
   const more = button('more', '', async () => {
     if (busy) return;
@@ -257,7 +260,7 @@ function showAnswer(data, changed) {
     data.relax.forEach(r => box.append(button('answer', `${r.label} 조건 지우기 (${r.count}개)`, () => ask({ state: without(state, r.field) }, `${r.label} 조건 지우기`))));
     wrap.append(box);
   }
-  if (data.hits.length || data.others.length) showResult(makeResult(data), wrap);
+  if (picksOf(data).length || data.others.length) showResult(makeResult(data), wrap);
   else if (changed && current) { current.home.append(current.node); current = null; resultsEl.replaceChildren(); place(); }      // 지난 조건의 결과를 남기지 않는다
   return wrap;
 }
@@ -318,7 +321,7 @@ async function ask(body, say, mine) {
   const changed = facts(state) !== facts(data.state);
   state = data.state;
   if (!waiting) asked = data.question ? data.question.field : null;
-  if (data.hits.length || data.others.length) shown = [...data.hits, ...data.others].map(h => h.id);
+  if (picksOf(data).length || data.others.length) shown = [...picksOf(data), ...data.others].map(h => h.id);
   drawBar();
   const answer = showAnswer(data, changed);
   mine.scrollIntoView({ block: 'start' });

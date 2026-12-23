@@ -111,8 +111,8 @@ def turn(data: dict) -> dict:
 
 
 def run_new(scenario: dict) -> dict:
-    """첫마디로 시작해 봇이 묻는 것에만 답하고, 질문이 끝나면 멈춘다. 고른 혜택이 없으면 화면에 대신 보이는 혜택을 센다."""
-    keep = lambda r: {"hits": [[h["id"], h["name"], h["org"]] for h in r["hits"] or r["others"]], "picked": len(r["hits"]),
+    """첫마디로 시작해 봇이 묻는 것에만 답하고, 질문이 끝나면 멈춘다. 고른 혜택이 없으면 화면에 대신 보이는 혜택을 센다. 앞의 best개가 '가장 맞는 혜택'이다."""
+    keep = lambda r: {"hits": [[h["id"], h["name"], h["org"]] for h in r["hits"] + r["maybe"] or r["others"]], "picked": len(r["hits"] + r["maybe"]), "best": len(r["hits"]),
                       "total": r["total"], "loose": r["loose"], "mode": r["mode"]}
     r = first = turn({"message": scenario["first"]})
     talk = [scenario["first"]]

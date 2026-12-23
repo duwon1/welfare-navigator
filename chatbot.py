@@ -10,6 +10,7 @@ import cache
 import candidates
 import cards
 import conditions
+import confirm
 import gov
 import limits
 import llm
@@ -92,11 +93,13 @@ def _question_text(question, state: dict) -> str:
     return who + QUESTION_TEXT[question.field]
 
 
-def _plain_answer(state: dict, total: int, picked: int, loose: bool, relax: list[dict], asking: str) -> str:
+def _plain_answer(state: dict, total: int, picked: int, maybe: int, loose: bool, relax: list[dict], asking: str) -> str:
     """고른 혜택이 없을 때와, AI가 쓴 문장을 그대로 쓸 수 없을 때 쓰는 문장."""
     if picked:
         about = f"‘{state['topic']}’ 관련 혜택" if state["topic"] else "조건에 맞는 혜택"
         text = f"{about} {total}개 중에서 {picked}개를 골랐어요."
+    elif maybe:
+        text = "확실히 맞는 혜택은 찾지 못했어요. 대신 함께 살펴볼 만한 혜택을 보여 드릴게요."
     elif total:
         text = "딱 맞는 혜택을 고르지 못했어요. 대신 관련 있을 수 있는 혜택을 보여 드릴게요."
     elif loose or relax:
@@ -170,8 +173,8 @@ def turn(data: dict) -> dict:
     offset = offset if isinstance(offset, int) and offset > 0 else 0
     exclude = [s for s in exclude if isinstance(s, str)][:picker.SHOW] if isinstance(exclude, list) else []
 
-    # hits: AI가 고른 혜택(찾는 내용과 달라 loose면 조건만 맞는 혜택), others: 관련 있을 수 있는 혜택
-    result = {"state": state, "hits": [], "others": [], "total": 0, "loose": False, "relax": [], "question": None, "notices": [],
+    # hits: 가장 맞는 혜택(찾는 내용과 달라 loose면 조건만 맞는 혜택), maybe: 함께 살펴볼 혜택, others: 관련 있을 수 있는 혜택
+    result = {"state": state, "hits": [], "maybe": [], "others": [], "total": 0, "loose": False, "relax": [], "question": None, "notices": [],
               "mode": "rules", "tokens": 0}
     if index is None:
         return {**result, "answer": NO_DATA, "mode": "unavailable"}
@@ -218,21 +221,24 @@ def turn(data: dict) -> dict:
             state = result["state"] = {**state, "asked": state["asked"] + 1}
             result["question"] = {"field": question.field, "text": asking, "options": question.options,
                                   "change": question.change, "candidates": question.candidates}
-        result["total"], picked, spoken = total, [], ""
+        result["total"], best, maybe, spoken = total, [], [], ""
         if searching and (pool := candidates.build(index, ranked, state)):
-            pick = picker.pick(index, pool, state, message, total, asking, chat)
-            picked, spoken = pick.hits, pick.text
+            pick = picker.pick(index, pool, state, message, total, chat)
             result.update(tokens=tokens + pick.tokens, mode="ai")
-            if picked:                                       # 글자가 걸린 혜택이 없어 준비한 안내(relax, loose)는 필요 없다
+            if pick.hits:
+                done = confirm.check(index, pick.hits, state, message, total, asking, chat)
+                best, maybe, spoken = done.best, done.maybe, done.text
+                result["tokens"] += done.tokens
+            if best or maybe:                                # 글자가 걸린 혜택이 없어 준비한 안내(relax, loose)는 필요 없다
                 known = {h.idx for h in ranked}
-                total = result["total"] = total + sum(h.idx not in known for h in picked)      # '더 보기'의 남은 수를 셀 때 쓴다
-                result.update(hits=show(picked), relax=[], loose=False)
-        if not picked:
+                total = result["total"] = total + sum(h.idx not in known for h in best + maybe)      # '더 보기'의 남은 수를 셀 때 쓴다
+                result.update(hits=show(best), maybe=show(maybe), relax=[], loose=False)
+        if not best and not maybe:
             result["others"] = show(ranked[:PAGE])
     except llm.LLMUnavailable as e:                          # 조건은 그대로 돌려줘서 다시 시도할 수 있게 한다
-        return {**result, "state": before, "hits": [], "others": [], "total": 0, "question": None, "notices": [],
+        return {**result, "state": before, "hits": [], "maybe": [], "others": [], "total": 0, "question": None, "notices": [],
                 "answer": USED_UP if isinstance(e, DailyLimitReached) else TRY_LATER, "mode": "unavailable"}
-    result["answer"] = spoken or _plain_answer(state, total, len(picked), result["loose"], result["relax"], asking)
+    result["answer"] = spoken or _plain_answer(state, total, len(best), len(maybe), result["loose"], result["relax"], asking)
     if result["mode"] == "ai":
         cache.put(key, result)
     return result
