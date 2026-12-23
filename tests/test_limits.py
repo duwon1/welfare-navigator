@@ -48,6 +48,11 @@ class PrivacyTests(Base):
             with self.subTest(raw=raw):
                 self.assertEqual(privacy.mask(f"제 번호는 {raw} 예요"), "제 번호는 [가린 번호] 예요")
 
+    def test_resident_numbers_in_other_shapes_are_masked(self):
+        for text in ("900101–1234567", "900101—1234567", "900101ㅡ1234567", "900101.1234567", "900101_1234567", "900101/1234567", "900101 -\n1234567", "19900101-1234567", "20050101-3234567"):
+            with self.subTest(text=text):
+                self.assertEqual(privacy.mask(f"저는 {text} 입니다"), "저는 [가린 번호] 입니다")
+
     def test_other_numbers_are_kept(self):
         for text in ("010-1234-5678", "월 1234567원", "2026-12-22", "28살", "계좌 90010112345678",
                      "계좌 3333011234567", "월급 250000 3000000", "100000-2000000원"):

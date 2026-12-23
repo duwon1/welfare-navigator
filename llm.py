@@ -49,6 +49,8 @@ def _call_gemini(api_key: str, model: str, messages: list[dict], max_tokens: int
     text = "".join(p.get("text", "") for p in parts)
     if not text:
         raise RuntimeError("빈 응답")
+    if data["candidates"][0].get("finishReason") == "MAX_TOKENS":      # 중간에 끊긴 답은 실패로 보고 다음 모델에 묻는다
+        raise RuntimeError("잘린 응답")
     return text, int(data.get("usageMetadata", {}).get("totalTokenCount", 0))
 
 
@@ -57,13 +59,16 @@ def _reason(error: Exception) -> str:
     return f"{type(error).__name__} {getattr(error, 'code', '')}".strip()
 
 
-def chat(messages: list[dict], max_tokens: int = MAX_OUTPUT_TOKENS, schema: dict | None = None) -> tuple[str, int, str]:
-    """(답변, 사용 토큰, 사용 모델)을 반환한다. schema를 주면 그 모양의 JSON을 받는다."""
+def chat(messages: list[dict], max_tokens: int = MAX_OUTPUT_TOKENS, schema: dict | None = None, slow: set[str] | None = None) -> tuple[str, int, str]:
+    """(답변, 사용 토큰, 사용 모델)을 반환한다. schema를 주면 그 모양의 JSON을 받는다.
+    slow: 이번 메시지에서 시간이 초과된 모델. 여기에 더하고, 여기 있는 모델은 다시 기다리지 않는다."""
     key = os.getenv("GEMINI_API_KEY", "").strip()
     models = [m for m in (os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite"), os.getenv("GEMINI_MODEL_2", "gemini-3.1-flash-lite")) if m]
     if not key:
         raise LLMUnavailable("Gemini API 키가 없습니다.")
 
+    slow = set() if slow is None else slow
+    models = [m for m in models if m not in slow] or models
     last_error = None
     for rest in RESTS:
         if rest and models:
@@ -75,6 +80,8 @@ def chat(messages: list[dict], max_tokens: int = MAX_OUTPUT_TOKENS, schema: dict
             except Exception as e:
                 last_error = e
                 logger.warning("AI 실패: %s %s", model, _reason(e))
+                if isinstance(e, TimeoutError) or isinstance(getattr(e, "reason", None), TimeoutError):
+                    slow.add(model)
                 code = getattr(e, "code", None)
                 if not (isinstance(code, int) and code >= 500):      # 붐빈 것(5xx)만 다시 부른다. 한도 초과(429), 잘못된 키, 시간 초과는 다시 불러도 같다
                     models.remove(model)

@@ -77,7 +77,10 @@ def chat():
     if _rate_limited(_client_ip()):
         return jsonify({"error": "요청이 너무 많아요. 잠시 후 다시 시도해 주세요."}), 429
 
-    data = request.get_json(silent=True)
+    try:
+        data = request.get_json(silent=True)
+    except RecursionError:            # 끝없이 겹친 목록
+        data = None
     if not isinstance(data, dict):
         return jsonify({"error": "잘못된 요청입니다."}), 400
     result = chatbot.turn(data)

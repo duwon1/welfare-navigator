@@ -262,7 +262,7 @@ async function request(body) {
       return { mode: 'unavailable', answer, retry: true };
     }
     if (statusEl) statusEl.textContent = statusEl.dataset.label + data.total_tokens;
-    return { ...data, retry: true };
+    return { retry: true, ...data };
   } catch (e) {
     return { mode: 'unavailable', answer: ERROR_TEXT, retry: true };
   } finally {

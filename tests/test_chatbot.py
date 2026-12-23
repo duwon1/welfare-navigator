@@ -87,6 +87,7 @@ class TurnTests(TurnBase):
             r = self.turn({"message": "월세"}, self.MONTHLY, picked(1))
         self.assertEqual((r["mode"], r["answer"], self.ai.call_count), ("unavailable", chatbot.USED_UP, 0))
         self.assertIn("내일", r["answer"])
+        self.assertIs(r["retry"], False)            # 다시 눌러도 같은 말이 나온다
 
     def test_a_pick_outside_the_search_result_is_counted(self):
         """낱말표로 찾은 혜택은 검색 결과(total)에 없을 수 있다. '더 보기'의 남은 수가 틀리지 않게 함께 센다"""
@@ -327,6 +328,13 @@ class TurnTests(TurnBase):
         sent = str(self.ai.call_args)
         self.assertIn("[오늘] 2027-01-02", sent)
         self.assertIn("12. 31.(목) (접수 끝남)", sent)
+
+    def test_saved_answer_is_not_used_the_next_day(self):
+        """자정이 지나면 접수가 끝난 혜택이 있을 수 있다"""
+        for day in (30, 31):
+            with mock.patch.object(chatbot.cards, "today", return_value=date(2026, 12, day)):
+                r = self.turn({"state": state(topic="월세", age=[28, 28])}, picked(1))
+            self.assertEqual(r["mode"], "ai")
 
     def test_no_result_says_which_condition_to_remove(self):
         with mock.patch.object(chatbot.candidates, "build", return_value=[]):

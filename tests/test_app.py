@@ -136,6 +136,10 @@ class PublicSiteTests(unittest.TestCase):
             codes = [self._ask({"X-Forwarded-For": f"203.0.113.{i}"})[0].status_code for i in range(21)]
         self.assertEqual(codes[20], 429)
 
+    def test_deeply_nested_request_is_rejected(self):
+        body = '{"state": ' + "[" * 5000 + "]" * 5000 + "}"
+        self.assertEqual(self.client.post("/api/chat", data=body, content_type="application/json").status_code, 400)
+
     def test_huge_request_is_rejected(self):
         res = self.client.post("/api/chat", data=b"x" * 70000, content_type="application/json")
         self.assertEqual(res.status_code, 413)

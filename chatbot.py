@@ -22,6 +22,7 @@ import understand
 
 MAX_INPUT_CHARS = 300      # 입력 길이 제한
 PAGE = 4                   # 관련 있을 수 있는 혜택을 한 번에 보여 주는 수
+DETAIL_TOKENS = 800        # 혜택에 대한 질문의 답 길이
 MAX_SHOWN = 12             # '그건 어디서 신청해?'에 쓸, 화면에 있는 혜택 수
 
 GREETING = "안녕하세요! 어떤 도움이 필요하신지 편하게 말씀해 주세요."
@@ -74,15 +75,23 @@ class DailyLimitReached(llm.LLMUnavailable):
 
 def _ai_caller():
     """이 대화에서 쓸 AI 호출 함수. 처음 부를 때 하루 횟수를 한 번만 쓰고, 다 썼으면 DailyLimitReached를 낸다."""
-    allowed = None
+    allowed, answered, slow = None, False, set()
 
     def chat(messages: list[dict], **kwargs):
-        nonlocal allowed
+        nonlocal allowed, answered
         if allowed is None:
             allowed = limits.take_daily()
         if not allowed:
             raise DailyLimitReached("하루 횟수를 다 썼다")
-        return llm.chat(messages, **kwargs)
+        try:
+            result = llm.chat(messages, slow=slow, **kwargs)
+        except llm.LLMUnavailable:
+            if not answered:
+                limits.give_back()
+                allowed = None
+            raise
+        answered = True
+        return result
     return chat
 
 
@@ -146,7 +155,7 @@ def _detail(items: list[dict], chat, message: str) -> tuple[str, int]:
             f" / 대상: {'' if it.get('source') == '복지로' else it['target']}"      # 복지로의 대상 칸은 검색용 주제라 넘기지 않는다
             f" / 신청: {it['how_to_apply']} / 기한: {it['deadline']}{' (접수 끝남)' if cards.is_closed(it, today) else ''} / 문의: {it['phone']}" for n, it in enumerate(items, 1)]
     context = f"[오늘] {today}\n[자료]\n" + "\n".join(rows)
-    text, tokens, _ = chat([{"role": "system", "content": DETAIL_PROMPT + "\n\n" + context}, {"role": "user", "content": message}])
+    text, tokens, _ = chat([{"role": "system", "content": DETAIL_PROMPT + "\n\n" + context}, {"role": "user", "content": message}], max_tokens=DETAIL_TOKENS)
     text = text.strip()
     about_me = ASKS_ABOUT_ME_RE.search(message) and not ASKS_WHAT_RE.search(message)
     says_yes = SAYS_YES_RE.match(text)
@@ -241,7 +250,7 @@ def turn(data: dict) -> dict:
         rest = [h for h in ranked if index.items[h.idx]["id"] not in exclude]
         return {**result, "others": show(rest[offset:offset + PAGE]), "total": len(ranked), "answer": ""}
 
-    key = json.dumps([cache.make_key(message), state, asked, shown], ensure_ascii=False)
+    key = json.dumps([str(cards.today()), cache.make_key(message), state, asked, shown], ensure_ascii=False)      # 날짜가 바뀌면 접수가 끝난 혜택이 있을 수 있다
     if saved := cache.get(key):
         return {**saved, "mode": "cache", "tokens": 0}
 
@@ -291,7 +300,7 @@ def turn(data: dict) -> dict:
             result["others"] = show(ranked[:PAGE])
     except llm.LLMUnavailable as e:                          # 조건은 그대로 돌려줘서 다시 시도할 수 있게 한다
         return {**result, "state": before, "hits": [], "maybe": [], "others": [], "total": 0, "question": None, "notices": [],
-                "answer": USED_UP if isinstance(e, DailyLimitReached) else TRY_LATER, "mode": "unavailable"}
+                "answer": USED_UP if isinstance(e, DailyLimitReached) else TRY_LATER, "mode": "unavailable", "retry": not isinstance(e, DailyLimitReached)}
     result["answer"] = spoken or _plain_answer(state, total, len(best), len(maybe), result["checked"], result["loose"], result["relax"], asking, len(result["others"]))
     if result["mode"] == "ai" and result["checked"]:         # 확인하지 못한 답은 다른 사람에게 다시 주지 않는다
         cache.put(key, result)

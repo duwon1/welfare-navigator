@@ -37,6 +37,13 @@ def take_daily(now: datetime | None = None) -> bool:
         return True
 
 
+def give_back() -> None:
+    """AI가 한 번도 답하지 못한 메시지는 세지 않는다."""
+    global _used
+    with _lock:
+        _used = max(0, _used - 1)
+
+
 def reset() -> None:
     """횟수를 처음으로 되돌린다 (테스트용)."""
     global _day, _used
