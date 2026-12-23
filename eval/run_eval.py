@@ -2,7 +2,7 @@
 
 실행: python eval/run_eval.py <고치기 전 버전 폴더> [talk|extraction]     (무료 한도 때문에 나눠서 돌릴 수 있다)
       python eval/run_eval.py --dev           (고칠 때 쓰는 연습용 문장 dev.json 만)
-      python eval/run_eval.py --practice      (고칠 때 쓰는 연습용 상황 scenarios4.json 만)
+      python eval/run_eval.py --practice      (고칠 때 쓰는 연습용 상황 scenarios5.json 만)
 (필요: GEMINI_API_KEY, data/ 의 혜택 자료)
 고치기 전 버전은 커밋 22168e0 을 꺼낸 폴더이고, 같은 혜택 자료를 data/ 에 넣어 둔다. results/ 의 앞선 결과는 그때의 평가 코드로 만들었다.
 """
@@ -25,7 +25,7 @@ import llm  # noqa: E402
 import questions  # noqa: E402
 import understand  # noqa: E402
 
-EXAM = "scenarios5.json"               # 최종 문제. 결과를 보고 고치면 다음에는 새 문제를 쓴다
+EXAM = "scenarios6.json"               # 최종 문제. 결과를 보고 고치면 다음에는 새 문제를 쓴다
 FIELDS = ("target", "region", "age", "status", "income")
 WORK = ("job_seeking", "employee", "college", "pre_founder", "business")
 WAITS = (15, 30, 60, 60, 60)          # 무료 한도는 1분 단위라 기다렸다가 다시 부른다
@@ -172,7 +172,7 @@ def main() -> None:
     practice, part = sys.argv[1] == "--practice", sys.argv[2] if len(sys.argv) > 2 else ""
     results = {"data_date": chatbot._gov.collected_at[:10]}
     if part != "extraction":
-        cases = load("scenarios4.json" if practice else EXAM)
+        cases = load("scenarios5.json" if practice else EXAM)
         results |= {"talks": [], "new": {}, "current": {}, "retries": {"new": 0, "current": 0}}
         parts = max(1, len(cases) // 20)                 # 20개쯤씩 두 버전을 번갈아 푼다. 한도가 중간에 끝나도 끝난 묶음은 비교할 수 있다
         for part_cases in (cases[n::parts] for n in range(parts)):
