@@ -91,7 +91,7 @@ class RankTests(unittest.TestCase):
     def test_district_with_a_one_letter_name_is_found_in_an_institution(self):
         index = gov.GovIndex([local("축제", "서울특별시 중구"), local("행사", "서울특별시 성동구"),
                               item("체육시설", org="서울특별시중구시설관리공단", org_type="지방공기업"), item("주차장", org="성동구도시관리공단", org_type="지방공기업")])
-        self.assertEqual([i["places"] for i in index.items[2:]], [["서울", "중구"], ["성동"]])
+        self.assertEqual([i["places"] for i in index.items[2:]], [["서울", "중구"], ["성동구"]])
 
     def test_wide_age_range_counts_less_than_a_targeted_one(self):
         index = gov.GovIndex([item("월세 지원 가", age=(18, 120), views=100000), item("월세 지원 나", age=(19, 34)), *FILLER])

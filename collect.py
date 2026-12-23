@@ -130,6 +130,7 @@ def _bokjiro_item(el: ET.Element, central: bool) -> dict:
         phone = t("rprsCtadr")
     else:
         sido, sgg = t("ctpvNm"), t("sggNm")
+        sgg = "" if sgg == "-" else sgg
         org, org_type = (f"{sido} {sgg}".strip()), ("시군구" if sgg else "광역시도")
         themes, life, how, phone = t("intrsThemaNmArray"), t("lifeNmArray"), t("aplyMtdNm"), ""
     cycle, kind = t("sprtCycNm"), t("srvPvsnNm")

@@ -235,6 +235,13 @@ class TurnTests(TurnBase):
             r = self.turn({"state": state(topic="월세", household=3)}, picked())
         self.assertEqual([(x["field"], x["label"]) for x in r["relax"]], [("household", "가족 수")])
 
+    def test_an_unknown_region_is_told_and_still_asked(self):
+        """"중구"는 여러 도시에 있다. 말없이 버리면 지역 혜택을 하나도 못 본다"""
+        where = understood(region={"value": "중구", "quote": "중구"})
+        r = self.turn({"message": "중구요", "state": state(topic="월세", asked=1), "asked": "region"}, where, picked(1))
+        self.assertNotIn("region", r["state"]["skipped"])
+        self.assertIn("‘중구’가 어디인지 찾지 못했어요. ‘서울 중구’처럼 시·도를 함께 말씀해 주세요.", r["notices"])
+
     def test_unanswered_question_is_not_repeated(self):
         r = self.turn({"message": "집 근처였으면 좋겠어요", "state": state(topic="월세", asked=1), "asked": "age"},
                       understood(), picked(1))

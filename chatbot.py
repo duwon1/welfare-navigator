@@ -156,11 +156,14 @@ def _listen(index, chat, message: str, before: dict, asked: str | None, shown: b
     if state["earnings"] is not None and state["earnings"] != before["earnings"]:      # 내 월급만 말했을 수 있다
         heard = f"월 {state['earnings']:,}만원을 가족 모두의 소득으로 볼게요." if state["earnings"] else "가족 모두 소득이 없는 것으로 볼게요."
         notices.append(heard + " 다른 소득이 있으면 모두 더한 금액으로 다시 말씀해 주세요.")
+    if update.place:
+        notices.append(f"‘{update.place}’가 어디인지 찾지 못했어요. ‘서울 중구’처럼 시·도를 함께 말씀해 주세요.")
     words, old = (list(dict.fromkeys(s["terms"] + s["names"])) for s in (state, before))
     if words and words != old:
         notices.append(", ".join(f"‘{w}’" for w in words) + " 같은 말로도 찾아봤어요.")
     money = [(s["household"], s["earnings"]) for s in (before, state)]
     corrected = asked in ("household", "earnings") and money[0] != money[1]      # 가족 수를 물었는데 금액을 고쳐 말한 것이다. 질문은 아직 남았다
+    corrected = corrected or (asked == "region" and bool(update.place))
     if asked and not corrected and not _was_answered(asked, before, state):
         state = conditions.clean_state({**state, "skipped": [*state["skipped"], asked], "asked": 0})    # 답하지 않은 질문은 다시 묻지 않는다
     elif not asked:

@@ -95,6 +95,7 @@ class Update:
     intent: str = "search"         # search, detail, other, unclear(AI의 답을 읽지 못함)
     dropped: list[str] = field(default_factory=list)      # 근거가 없거나 값이 틀려 버린 조건
     tokens: int = 0
+    place: str = ""                # 사는 곳이라고 말했지만 어디인지 찾지 못한 이름
 
 
 def _squash(text: str) -> str:
@@ -103,8 +104,7 @@ def _squash(text: str) -> str:
 
 def resolve_region(index, text: str, state: dict) -> list[str] | None:
     """말한 지역을 [시·도, 시·군·구]로 바꾼다. '중구'처럼 여러 곳에 있으면 이미 아는 시·도 안에서만 찾는다."""
-    sido, sigungu = index.regions_in(text)
-    places = {tuple(r) for r in index._region if r[1] in sigungu}
+    sido, places = index.places_in(text)
     if sido:
         places = {p for p in places if p[0] in sido}
     elif len(places) > 1 and state["region"]:
@@ -186,7 +186,7 @@ def parse(index, message: str, state: dict, asked: str | None, chat, shown: bool
         quote = entry.get("quote")
         return name == asked or (isinstance(quote, str) and bool(_squash(quote)) and _squash(quote) in said)
 
-    new, dropped, heard = state, [], {}
+    new, dropped, heard, place = state, [], {}, ""
     target = reply.get("target")
     if isinstance(target, dict) and isinstance(target.get("value"), str) and target["value"] in conditions.TARGETS and supported("target", target):
         if target["value"] != state["target"]:
@@ -199,6 +199,8 @@ def parse(index, message: str, state: dict, asked: str | None, chat, shown: bool
         if not isinstance(entry, dict):
             continue
         changed = _with_fact(index, new, name, entry.get("value")) if supported(name, entry) else None
+        if name == "region" and changed is None and supported(name, entry) and isinstance(entry.get("value"), str):
+            place = entry["value"].strip()[:conditions.MAX_WORD]
         if changed is None:
             dropped.append(name)
         else:
@@ -216,4 +218,4 @@ def parse(index, message: str, state: dict, asked: str | None, chat, shown: bool
     new = conditions.clean_state(new)
     if reply.get("intent") == "other" and new == state:
         return Update(state, "other", tokens=tokens)
-    return Update(new, "search", dropped, tokens)
+    return Update(new, "search", dropped, tokens, place)
