@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 
 import conditions
+import income
 import matcher
 
 TOP_N = 10               # 상위 몇 개가 바뀌는지 볼 것인가
@@ -38,6 +39,14 @@ OPTIONS = {
     "no_house": _yes_no("no_house"),
     "many_children": _yes_no("many_children"),
 }
+FAMILY = [{"label": f"{n}명", "set": {"household": n}} for n in range(1, 8)]      # 더 많으면 말로 답한다
+
+
+def _earnings_options(household: int) -> list[dict]:
+    """소득 구간을 그 가족 수의 금액으로 바꿔 묻는다. '중위소득'을 몰라도 고를 수 있다."""
+    amounts = income.limits(household, income.today())
+    labels = [f"{amount:,}만원까지" for amount in amounts] + [f"{amounts[-1]:,}만원 넘게"]
+    return [{"label": label, "set": {"income": n}} for n, label in enumerate(labels, 1)]
 
 
 @dataclass(frozen=True)
@@ -61,7 +70,7 @@ def _is_open(field: str, state: dict) -> bool:
         return state[field] is None
     if field == "birth" and not conditions.about_birth(state):
         return False
-    return not any(name in state["status"] for option in OPTIONS[field] for name in option["set"]["status"])
+    return not any(name in conditions.statuses(state) for option in OPTIONS[field] for name in option["set"]["status"])
 
 
 def choose(index, state: dict) -> Question | None:
@@ -70,6 +79,8 @@ def choose(index, state: dict) -> Question | None:
     hits = matcher.rank(index, state)
     if not state["topic"] and "topic" not in state["skipped"]:
         return Question("topic", OPTIONS["topic"], TOP_N, len(hits))     # 무엇을 찾는지 모르면 그것부터 묻는다
+    if state["earnings"] is not None and not conditions.household_size(state) and "household" not in state["skipped"]:
+        return Question("household", FAMILY, 0, len(hits))               # 버는 돈만으로는 소득 기준에 맞는지 알 수 없다
     if len(hits) <= MIN_CANDIDATES:
         return None
     content = matcher.content_scores(index, state) if state["topic"] or state["terms"] else {}
@@ -86,4 +97,7 @@ def choose(index, state: dict) -> Question | None:
         change = sum(changes) / len(changes)
         if change >= MIN_CHANGE and (best is None or change > best.change):
             best = Question(field, OPTIONS[field], change, len(hits))
+    # 소득은 먼저 묻지 않는다. 가족 수를 말한 사람에게만 다른 질문이 끝난 뒤에 묻는다
+    if best is None and state["household"] and state["earnings"] is None and not state["income"] and "earnings" not in state["skipped"]:
+        return Question("earnings", _earnings_options(state["household"]), 0, len(hits))
     return best

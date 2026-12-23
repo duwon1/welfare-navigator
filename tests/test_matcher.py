@@ -3,6 +3,7 @@ import json
 import sys
 import tempfile
 import unittest
+from datetime import date
 from pathlib import Path
 from unittest import mock
 
@@ -165,6 +166,37 @@ class QuestionTests(unittest.TestCase):
                  for i in range(6)]
         q = questions.choose(gov.GovIndex(items + FILLER), state(topic="월세"))
         self.assertIsNone(q)
+
+    def test_asks_the_family_size_only_after_hearing_what_one_earns(self):
+        index = gov.GovIndex(self.ages() + FILLER)
+        q = questions.choose(index, state(topic="월세", earnings=250))
+        self.assertEqual((q.field, [o["label"] for o in q.options][:2], q.options[1]["set"]), ("household", ["1명", "2명"], {"household": 2}))
+        for known in ({"household": 2}, {"status": {"single_household": True}}, {"skipped": ["household"]}):
+            with self.subTest(known=known):
+                self.assertEqual(questions.choose(index, state(topic="월세", earnings=250, **known)).field, "age")
+        self.assertEqual(questions.choose(index, state(earnings=250)).field, "topic")      # 무엇을 찾는지가 먼저다
+
+    def test_asks_the_family_size_even_when_few_benefits_are_left(self):
+        """소득을 말했는데 아무 반응이 없으면 못 알아들은 것처럼 보인다"""
+        self.assertEqual(questions.choose(gov.GovIndex(self.ages()[4:8] + FILLER), state(topic="월세", earnings=250)).field, "household")
+
+    def test_asks_what_one_earns_last_and_only_when_the_family_size_was_said(self):
+        index = gov.GovIndex(self.ages() + FILLER)
+        self.assertEqual(questions.choose(index, state(topic="월세", household=2)).field, "age")
+        with mock.patch.object(conditions.income, "today", return_value=date(2026, 12, 23)):
+            q = questions.choose(index, state(topic="월세", household=2, skipped=["age"]))
+        self.assertEqual((q.field, [o["label"] for o in q.options]), ("earnings", ["210만원까지", "310만원까지", "420만원까지", "840만원까지", "840만원 넘게"]))
+        self.assertEqual([o["set"] for o in q.options], [{"income": n} for n in range(1, 6)])
+        for known in ({"earnings": 0}, {"income": 3}, {"skipped": ["age", "earnings"]}):
+            with self.subTest(known=known):
+                self.assertIsNone(questions.choose(index, state(**{"topic": "월세", "household": 2, "skipped": ["age"], **known})))
+        self.assertIsNone(questions.choose(index, state(topic="월세", skipped=["age"], status={"single_household": True})))      # 혼자 산다고만 한 사람에게는 묻지 않는다
+
+    def test_never_asks_whether_one_lives_alone_after_the_family_size(self):
+        items = [item(f"월세 지원 {i}", flags=["JA0404"]) for i in range(12)] + [item(f"월세 보탬 {i}") for i in range(12)]
+        index = gov.GovIndex(items + FILLER)
+        self.assertEqual(questions.choose(index, state(topic="월세")).field, "single_household")
+        self.assertNotEqual(getattr(questions.choose(index, state(topic="월세", household=3)), "field", None), "single_household")
 
     def test_stops_after_three_in_a_row(self):
         index = gov.GovIndex(self.ages() + FILLER)

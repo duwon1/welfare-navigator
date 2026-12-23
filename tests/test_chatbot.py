@@ -181,6 +181,30 @@ class TurnTests(TurnBase):
         checks = {h["id"]: h["to_check"] for h in r["hits"] + r["maybe"]}
         self.assertTrue(any("나이" in c for c in checks.values()))
 
+    def test_hearing_earnings_says_whose_they_are_and_asks_the_family_size(self):
+        money = understood(topic="월세", earnings={"value": {"amounts": [250], "per": "month"}, "quote": "월 250 벌어요"})
+        r = self.turn({"message": "월 250 벌어요 월세가 부담돼요"}, money, picked(1))
+        self.assertIn("월 250만원을 가족 모두의 소득으로 볼게요. 다른 소득이 있으면 합쳐서 말씀해 주세요.", r["notices"])
+        self.assertEqual((r["question"]["field"], r["question"]["text"]), ("household", chatbot.QUESTION_TEXT["household"]))
+        r = self.turn({"message": "둘이요", "state": r["state"], "asked": "household"}, understood(household={"value": 2, "quote": "둘이요"}), picked(1))
+        self.assertEqual((r["state"]["household"], r["state"]["income"] is not None, r["notices"]), (2, True, []))      # 같은 말을 또 알리지 않는다
+
+    def test_no_earnings_at_all_is_said_plainly(self):
+        r = self.turn({"message": "소득이 전혀 없어요 월세가 부담돼요"}, understood(topic="월세", earnings={"value": {"amounts": [0], "per": "month"}, "quote": "소득이 전혀 없어요"}), picked(1))
+        self.assertIn("가족 모두 소득이 없는 것으로 볼게요. 다른 소득이 있으면 합쳐서 말씀해 주세요.", r["notices"])
+
+    def test_not_knowing_the_family_size_goes_on_without_income(self):
+        r = self.turn({"message": "글쎄요", "state": state(topic="월세", earnings=250, asked=1), "asked": "household"}, understood(), picked(1))
+        self.assertIn("household", r["state"]["skipped"])
+        self.assertNotEqual((r["question"] or {}).get("field"), "household")
+
+    def test_answering_earnings_with_a_button_or_words_counts(self):
+        words = understood(earnings={"value": {"amounts": [250], "per": "month"}, "quote": "250"})
+        r = self.turn({"message": "250쯤", "state": state(topic="월세", household=2, asked=1), "asked": "earnings"}, words, picked(1))
+        self.assertEqual((r["state"]["earnings"], r["state"]["skipped"]), (250, []))
+        r = self.turn({"message": "중위소득 80%요", "state": state(topic="월세", household=2, asked=1), "asked": "earnings"}, understood(income={"value": 3, "quote": "80%"}), picked(1))
+        self.assertEqual((r["state"]["income"], r["state"]["skipped"]), (3, []))
+
     def test_unanswered_question_is_not_repeated(self):
         r = self.turn({"message": "집 근처였으면 좋겠어요", "state": state(topic="월세", asked=1), "asked": "age"},
                       understood(), picked(1))
