@@ -169,7 +169,6 @@ def main() -> None:
             print("O" if right else "X", case["message"], "" if right else json.dumps([r, case["expected"]], ensure_ascii=False), r["topic"], r["terms"], r["names"])
         print(models)
         return
-    os.environ.pop("GROQ_API_KEY", "")               # 모델이 섞이지 않게 Gemini만 쓴다
     practice, part = sys.argv[1] == "--practice", sys.argv[2] if len(sys.argv) > 2 else ""
     results = {"data_date": chatbot._gov.collected_at[:10]}
     if part != "extraction":

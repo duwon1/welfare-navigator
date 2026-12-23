@@ -25,16 +25,13 @@ jobs:
           mkdir -p ../current/data && cp data/*.json ../current/data/
       - name: 평가
         env:
-          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           PART: ${{ contains(github.event.head_commit.message, '[평가 대화]') && 'talk' || contains(github.event.head_commit.message, '[평가 말]') && 'extraction' || '' }}
           DEV: ${{ contains(github.event.head_commit.message, '[평가 연습]') }}
           PRACTICE: ${{ contains(github.event.head_commit.message, '[평가 연습 대화]') }}
           GEMINI_MODEL: ${{ contains(github.event.head_commit.message, '[평가 연습 대화]') && 'gemini-3.1-flash-lite' || 'gemini-3.5-flash-lite' }}      # 연습은 최종 시험과 하루 한도를 나눠 쓴다
         run: |
-          if [ "$DEV" = true ]; then
-            echo "== Gemini"; GROQ_API_KEY= .venv/bin/python eval/run_eval.py --dev
-            echo "== Groq"; GEMINI_API_KEY= .venv/bin/python eval/run_eval.py --dev      # 모델이 섞이지 않게 따로 잰다
+          if [ "$DEV" = true ]; then .venv/bin/python eval/run_eval.py --dev
           elif [ "$PRACTICE" = true ]; then .venv/bin/python eval/run_eval.py --practice
           else .venv/bin/python eval/run_eval.py "$(realpath ../current)" $PART; fi
       - name: 결과 출력

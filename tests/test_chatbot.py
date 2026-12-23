@@ -364,54 +364,43 @@ class BadInputTests(TurnBase):
 
 
 class LLMTests(unittest.TestCase):
-    """AI 키는 Groq와 Gemini 중 하나만 있어도 된다. Gemini가 실패하면 Groq로 넘어간다."""
+    """같은 Gemini 키로 가벼운 모델 둘을 쓴다. 하나가 안 되면 다른 하나로 넘어간다."""
 
     def setUp(self):
         quiet = mock.patch.multiple(llm.logger, handlers=[logging.NullHandler()], propagate=False)
         quiet.start()
         self.addCleanup(quiet.stop)
 
-    def ask(self, groq="", gemini="", **calls):
-        with mock.patch.dict("os.environ", {"GROQ_API_KEY": groq, "GEMINI_API_KEY": gemini}), \
-             mock.patch.object(llm, "_call_groq", **calls.get("groq_call", {"return_value": ("그", 3)})), \
-             mock.patch.object(llm, "_call_gemini", **calls.get("gemini_call", {"side_effect": RuntimeError("503")})):
+    def ask(self, key="", **call):
+        with mock.patch.dict("os.environ", {"GEMINI_API_KEY": key}), mock.patch.object(llm, "_call_gemini", **call or {"return_value": ("젬", 5)}):
             return llm.chat([{"role": "user", "content": "hi"}])
 
-    def test_no_keys_raises_unavailable(self):
+    def test_no_key_raises_unavailable(self):
         with self.assertRaises(llm.LLMUnavailable):
             self.ask()
 
-    def test_gemini_is_used_first(self):
-        self.assertTrue(self.ask("a", "b", gemini_call={"return_value": ("젬", 5)})[2].startswith("gemini:"))
-
-    def test_groq_only_or_gemini_failure_uses_groq(self):
-        for gemini in ("", "b"):
-            with self.subTest(gemini=gemini):
-                self.assertTrue(self.ask("a", gemini)[2].startswith("groq:"))
+    def test_answer_comes_with_tokens_and_the_model_name(self):
+        self.assertEqual(self.ask("b"), ("젬", 5, "gemini-3.5-flash-lite"))
 
     def test_only_light_models_are_used(self):
         used = []
         fail = lambda key, model, *_: used.append(model) or (_ for _ in ()).throw(RuntimeError("429"))
-        with mock.patch.dict("os.environ", {"GROQ_API_KEY": "a", "GEMINI_API_KEY": "b"}), \
-             mock.patch.object(llm, "_call_groq", side_effect=fail), mock.patch.object(llm, "_call_gemini", side_effect=fail), \
-             self.assertRaises(llm.LLMUnavailable):
+        with mock.patch.dict("os.environ", {"GEMINI_API_KEY": "b"}), mock.patch.object(llm, "_call_gemini", side_effect=fail), self.assertRaises(llm.LLMUnavailable):
             llm.chat([{"role": "user", "content": "hi"}], schema={"type": "object"})
-        self.assertEqual(used, ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "openai/gpt-oss-20b"])
+        self.assertEqual(used, ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"])
 
     def tried(self, *outcomes):
         """AI를 부를 때마다 차례로 일어날 일. (부른 순서, 쉰 시간, 결과)를 돌려준다. 결과가 없으면 모두 실패한 것이다."""
         order, left = [], list(outcomes)
 
-        def call(name):
-            def run(key, model, *_):
-                order.append({"gemini-3.5-flash-lite": "3.5", "gemini-3.1-flash-lite": "3.1"}.get(model, name))
-                outcome = left.pop(0)
-                if isinstance(outcome, Exception):
-                    raise outcome
-                return outcome, 5
-            return run
-        with mock.patch.dict("os.environ", {"GROQ_API_KEY": "a", "GEMINI_API_KEY": "b"}), mock.patch.object(llm.time, "sleep") as sleep, \
-             mock.patch.object(llm, "_call_groq", side_effect=call("groq")), mock.patch.object(llm, "_call_gemini", side_effect=call("gemini")):
+        def call(key, model, *_):
+            order.append({"gemini-3.5-flash-lite": "3.5", "gemini-3.1-flash-lite": "3.1"}[model])
+            outcome = left.pop(0)
+            if isinstance(outcome, Exception):
+                raise outcome
+            return outcome, 5
+        with mock.patch.dict("os.environ", {"GEMINI_API_KEY": "b"}), mock.patch.object(llm.time, "sleep") as sleep, \
+             mock.patch.object(llm, "_call_gemini", side_effect=call):
             try:
                 text = llm.chat([{"role": "user", "content": "hi"}])[0]
             except llm.LLMUnavailable:
@@ -427,35 +416,30 @@ class LLMTests(unittest.TestCase):
             with self.subTest(error=error):
                 self.assertEqual(self.tried(error, "젬"), (["3.5", "3.1"], 0, "젬"))
 
-    def test_gemini_is_asked_again_before_groq(self):
-        """503은 잠깐 붐빈 것이라 1초 뒤에는 되는 일이 많다"""
+    def test_busy_models_are_asked_again_after_a_short_rest(self):
+        """503은 잠깐 붐빈 것이라 조금 뒤에는 되는 일이 많다"""
         self.assertEqual(self.tried(self.BUSY, self.BUSY, "젬"), (["3.5", "3.1", "3.5"], 1, "젬"))
-        self.assertEqual(self.tried(self.BUSY, self.BUSY, self.BUSY, self.BUSY, "그"), (["3.5", "3.1", "3.5", "3.1", "groq"], 1, "그"))
+        self.assertEqual(self.tried(*[self.BUSY] * 5, "젬"), (["3.5", "3.1"] * 3, 3, "젬"))
+        self.assertEqual(self.tried(*[self.BUSY] * 6), (["3.5", "3.1"] * 3, 3, None))
 
-    def test_groq_failing_once_does_not_end_the_answer(self):
-        """Gemini가 붐비는 동안 Groq가 한도에 걸려도 Gemini를 한 번 더 부른다"""
-        self.assertEqual(self.tried(*[self.BUSY] * 4, self.LIMIT, "젬"), (["3.5", "3.1", "3.5", "3.1", "groq", "3.5"], 3, "젬"))
-
-    def test_groq_reply_that_breaks_the_format_is_asked_again(self):
-        broken = RuntimeError("400")
-        broken.status_code, broken.body = 400, {"error": {"code": "json_validate_failed"}}
-        self.assertEqual(self.tried(self.LIMIT, self.LIMIT, broken, "그")[0::2], (["3.5", "3.1", "groq", "groq"], "그"))
+    def test_a_used_up_model_does_not_stop_the_busy_one(self):
+        self.assertEqual(self.tried(self.LIMIT, self.BUSY, "젬"), (["3.5", "3.1", "3.1"], 1, "젬"))
 
     def test_failures_that_will_repeat_are_not_asked_again(self):
         for error in (self.LIMIT, TimeoutError(), llm.urllib.error.HTTPError("https://x", 400, "bad key", {}, None)):
             with self.subTest(error=error):
-                self.assertEqual(self.tried(error, error, self.LIMIT), (["3.5", "3.1", "groq"], 0, None))
+                self.assertEqual(self.tried(error, error), (["3.5", "3.1"], 0, None))
 
     def test_second_gemini_model_can_be_turned_off(self):
         """정확도를 잴 때는 모델이 섞이면 안 된다"""
         with mock.patch.dict("os.environ", {"GEMINI_MODEL_2": ""}):
-            self.assertEqual(self.tried(self.LIMIT, "그")[0], ["3.5", "groq"])
+            self.assertEqual(self.tried(self.LIMIT)[0], ["3.5"])
 
     def test_every_failure_is_logged_without_the_key(self):
         """Vercel 기록에서 어느 AI가 왜 실패했는지 볼 수 있어야 한다"""
         with self.assertLogs(llm.logger, "WARNING") as logs:
             self.tried(self.BUSY, "젬")
-        self.assertEqual(logs.output, ["WARNING:llm:AI 실패: gemini:gemini-3.5-flash-lite HTTPError 503"])
+        self.assertEqual(logs.output, ["WARNING:llm:AI 실패: gemini-3.5-flash-lite HTTPError 503"])
 
     def test_gemini_is_held_to_the_schema(self):
         reply = mock.MagicMock()
@@ -469,11 +453,6 @@ class LLMTests(unittest.TestCase):
         self.assertEqual(config, {"maxOutputTokens": 100, "responseFormat": {"text": {"mimeType": "APPLICATION_JSON", "schema": schema}}})
 
     def test_a_slow_provider_does_not_keep_the_visitor_waiting(self):
-        import groq
-        with mock.patch.object(groq, "Groq") as client, self.assertRaises(Exception):
-            client.return_value.chat.completions.create.side_effect = RuntimeError("429")
-            llm._call_groq("k", "m", [], 10, None)
-        self.assertEqual(client.call_args.kwargs, {"api_key": "k", "max_retries": 0, "timeout": llm.TIMEOUT})
         with mock.patch.object(llm.urllib.request, "urlopen", side_effect=TimeoutError) as urlopen, self.assertRaises(TimeoutError):
             llm._call_gemini("k", "m", [], 10, None)
         self.assertEqual((urlopen.call_args.kwargs["timeout"], llm.TIMEOUT), (20, 20))
@@ -481,12 +460,12 @@ class LLMTests(unittest.TestCase):
     def test_error_message_tells_the_status_code(self):
         error = llm.urllib.error.HTTPError("https://x", 429, "too many", {}, None)
         with self.assertRaises(llm.LLMUnavailable) as ctx:
-            self.ask("", "b", gemini_call={"side_effect": error})
+            self.ask("b", side_effect=error)
         self.assertIn("429", str(ctx.exception))
 
     def test_error_message_never_contains_key(self):
         with self.assertRaises(llm.LLMUnavailable) as ctx:
-            self.ask("SECRETKEY", groq_call={"side_effect": RuntimeError("bad SECRETKEY")})
+            self.ask("SECRETKEY", side_effect=RuntimeError("bad SECRETKEY"))
         self.assertNotIn("SECRETKEY", str(ctx.exception))
 
 

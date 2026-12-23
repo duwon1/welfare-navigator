@@ -9,7 +9,7 @@
 
 <table>
 <tr><td><b>기간 / 인원</b></td><td>2026년 12월 / 1인 프로젝트 (AI 코딩 도구 Claude Code 사용)</td></tr>
-<tr><td><b>기술</b></td><td>Python, Flask, JavaScript, Gemini, Groq</td></tr>
+<tr><td><b>기술</b></td><td>Python, Flask, JavaScript, Gemini</td></tr>
 <tr><td><b>자료 / 배포</b></td><td>정부24·복지로 공공데이터 약 1만 5천 건, GitHub Actions, Vercel</td></tr>
 <tr><td><b>개선 결과</b></td><td>보여 준 혜택 중 정답 <b>35% → 67%</b>, <b>52% → 63%</b>, <b>57% → 76%</b> (서로 다른 세 시험)</td></tr>
 </table>
@@ -79,12 +79,12 @@ AI가 없는 말을 지어내거나 자격을 단정하지 못하도록 거르�
 |---|---|---|
 | 뜻으로 찾는 검색(임베딩) | 글자 검색(BM25) + 낱말표 + AI가 고르기 | 혜택 1만 5천 건을 매일 벡터로 바꿔야 하는데 무료 한도 안에서 되는지 확인하지 못했습니다 |
 | AI를 못 쓸 때 | 나중에 다시 오라고 안내만 | AI와 대화하는 서비스라서, AI 없이 흉내 낸 답은 내보내지 않기로 했습니다 |
-| AI 모델 | 가벼운 모델 세 개 | 무료 한도 안에서 씁니다. Gemini의 가벼운 모델 둘을 먼저 쓰고 둘 다 안 되면 Groq로 넘어갑니다 |
+| AI 모델 | Gemini의 가벼운 모델 두 개 | 무료 한도가 모델마다 따로라서 하나가 끝나면 다른 하나로 이어 갑니다. 예비로 쓰던 Groq는 정확도가 낮고 하루 한도가 작아 뺐습니다 |
 | 누가 쓸 수 있나 | 체험 링크 대신 누구나 | 처음에는 코드가 있는 링크로만 열었는데, 이력서의 주소로 들어온 사람이 써 볼 수 없어서 뺐습니다. 대신 횟수를 제한합니다 |
 | 배포할 곳 | Render 대신 Vercel | Render 무료는 15분 쉬면 꺼지고 다시 켜지는 데 1분쯤 걸립니다 |
 
 ## 자료와 배포
-![공공데이터포털 자료를 GitHub Actions가 매일 받아 GitHub Releases에 보관하고, Vercel이 새 자료로 다시 배포해 사용자에게 보여 주는 흐름. Vercel은 Gemini를 부르고 실패하면 Groq를 부른다](docs/images/data.png)
+![공공데이터포털 자료를 GitHub Actions가 매일 받아 GitHub Releases에 보관하고, Vercel이 새 자료로 다시 배포해 사용자에게 보여 주는 흐름. Vercel은 Gemini의 가벼운 모델 2개를 부른다](docs/images/data.png)
 
 사람이 손대지 않아도 매일 새 자료로 바뀝니다. 새벽 5시 17분에 예약했지만 GitHub가 붐비면 몇 시간 늦게 돌 때도 있습니다. 하나라도 다 받지 못한 날은 바꾸지 않고 마지막 자료를 그대로 씁니다.
 
@@ -103,7 +103,7 @@ AI가 없는 말을 지어내거나 자격을 단정하지 못하도록 거르�
 - 같은 뜻으로 물어도 고르는 혜택이 달라질 수 있습니다. 검색에 쓸 제도 이름을 AI가 매번 조금씩 다르게 떠올리기 때문으로 보입니다.
 - 복지로 자료에는 나이·상황 조건이 따로 없어 "확인 필요"로 표시되는 경우가 많습니다.
 - 주민등록번호 형식은 AI에 보내기 전에 가리지만, 다른 개인정보는 가리지 않습니다.
-- 정확도는 첫 모델(Gemini 3.5 Flash-Lite)로만 쟀습니다. 붐빌 때 대신 쓰는 두 모델의 정확도는 재지 않았습니다.
+- 정확도는 첫 모델(Gemini 3.5 Flash-Lite)로만 쟀습니다. 한도가 끝났을 때 이어서 쓰는 모델의 정확도는 처음 보는 문제로 재지 않았습니다.
 
 <details>
 <summary><b>내 PC에서 실행하기</b></summary>
@@ -111,10 +111,10 @@ AI가 없는 말을 지어내거나 자격을 단정하지 못하도록 거르�
 Python 3.12에서 확인했습니다.
 ```bash
 pip install -r requirements.txt
-cp .env.example .env      # GEMINI_API_KEY 또는 GROQ_API_KEY 를 넣는다
+cp .env.example .env      # GEMINI_API_KEY 를 넣는다
 python app.py
 ```
-켤 때마다 최신 혜택 자료를 내려받은 뒤 http://127.0.0.1:5000 에서 시작합니다. AI 키는 [Google AI Studio](https://aistudio.google.com/apikey)나 [Groq](https://console.groq.com/keys)에서 받고, 하나만 있어도 됩니다. 모델(`gemini-3.5-flash-lite`, `openai/gpt-oss-20b`)은 `.env`에서 바꿀 수 있습니다.
+켤 때마다 최신 혜택 자료를 내려받은 뒤 http://127.0.0.1:5000 에서 시작합니다. AI 키는 [Google AI Studio](https://aistudio.google.com/apikey)에서 받습니다. 모델(`gemini-3.5-flash-lite`, `gemini-3.1-flash-lite`)은 `.env`에서 바꿀 수 있습니다.
 
 테스트는 AI와 공공데이터 서버를 부르지 않으며 키가 필요 없습니다.
 ```bash
@@ -126,7 +126,7 @@ python -m unittest discover -s tests
 <summary><b>직접 배포하기 (Vercel)</b></summary>
 
 1. Vercel에서 이 저장소를 연결합니다.
-2. 환경 변수에 `GEMINI_API_KEY`와 `GROQ_API_KEY` 중 하나 이상을 넣습니다. **AI 키는 반드시 결제가 연결되지 않은 것을 씁니다.** 요금을 확실히 막아 주는 것은 이것뿐입니다.
+2. 환경 변수에 `GEMINI_API_KEY`를 넣습니다. **AI 키는 반드시 결제가 연결되지 않은 것을 씁니다.** 요금을 확실히 막아 주는 것은 이것뿐입니다.
 3. 자료를 매일 받으려면 GitHub secret 두 개가 필요합니다. `DATA_GO_KR_KEY`에는 아래 세 API를 활용신청한 공공데이터포털 인증키를, `VERCEL_DEPLOY_HOOK_URL`에는 Vercel Deploy Hook 주소를 넣습니다.
    - 행정안전부_대한민국 공공서비스(혜택) 정보
    - 한국사회보장정보원_중앙부처복지서비스
@@ -151,7 +151,7 @@ candidates.py      AI에게 보일 후보 목록 만들기
 policy_words.txt   일상말과 정책말을 잇는 낱말표
 picker.py          후보에서 AI가 혜택을 고르고 답변을 쓰는 부분
 cards.py           혜택 자료를 화면 카드로 정리
-llm.py             Gemini·Groq 호출
+llm.py             Gemini 호출
 limits.py          하루 사용 횟수
 privacy.py         주민등록번호 가리기
 cache.py           같은 질문의 답 1시간 보관

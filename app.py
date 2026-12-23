@@ -90,8 +90,8 @@ def chat():
 def start() -> None:
     """PC에서 켠다. 깃허브가 매일 받아 두는 혜택 자료를 가져온 뒤 서버를 시작한다."""
     limits.run_locally()
-    if not (os.getenv("GROQ_API_KEY", "").strip() or os.getenv("GEMINI_API_KEY", "").strip()):
-        print("[오류] AI 키가 없습니다. .env.example 을 .env 로 복사해 GROQ_API_KEY 또는 GEMINI_API_KEY 를 넣어 주세요.")
+    if not os.getenv("GEMINI_API_KEY", "").strip():
+        print("[오류] AI 키가 없습니다. .env.example 을 .env 로 복사해 GEMINI_API_KEY 를 넣어 주세요.")
         return
     if fetch_data.main() == 0:
         chatbot._gov = gov.load_index()
