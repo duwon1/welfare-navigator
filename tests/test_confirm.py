@@ -55,6 +55,12 @@ class ConfirmTests(unittest.TestCase):
         got = self.check([2, 1, 2, 0])
         self.assertEqual((got.best, got.maybe, got.text), ([], [PICKS[0], PICKS[2]], ""))
 
+    def test_weak_picks_are_shown_only_when_nothing_else_is_left(self):
+        """확인이 엄격해 맞는 혜택까지 1점을 받을 때가 있다. 그래도 고르지 않은 검색 결과보다는 낫다"""
+        got = self.check([1, 0, 1, 0])
+        self.assertEqual((got.best, got.maybe, got.dropped, got.text), ([], [PICKS[0], PICKS[2]], [PICKS[1], PICKS[3]], ""))
+        self.assertEqual(self.check([1, 2, 1, 0]).maybe, [PICKS[1]])
+
     def test_unchecked_benefits_are_never_called_sure(self):
         """확인하지 못했으면 버리지도, 확실하다고 하지도 않는다"""
         for reply in (llm.LLMUnavailable("한도"), "엉뚱한 말", '{"checks": "3"}', "[1]"):

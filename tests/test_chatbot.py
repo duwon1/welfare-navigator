@@ -117,7 +117,7 @@ class TurnTests(TurnBase):
         self.assertIn("확실히 맞는 혜택은 찾지 못했어요", r["answer"])
 
     def test_every_pick_turned_down_shows_related_benefits(self):
-        r = self.turn({"message": "월세가 부담돼요"}, self.MONTHLY, picked(1, 2, scores=[1, 0]))
+        r = self.turn({"message": "월세가 부담돼요"}, self.MONTHLY, picked(1, 2, scores=[0, 0]))
         self.assertEqual((r["hits"], r["maybe"], len(r["others"]), r["total"]), ([], [], 4, 13))
         self.assertEqual(r["dropped"], ["y0", "y1"])
         self.assertFalse({"y0", "y1"} & {h["id"] for h in r["others"]})      # 버린 혜택이 다시 나오지 않는다

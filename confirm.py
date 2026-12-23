@@ -85,7 +85,10 @@ def check(index, picks: list[Hit], pool: list[Hit], state: dict, message: str, t
             given.setdefault(one["number"], set()).add(one["score"])
     scores = {n: min(s) for n, s in given.items() if len(s) == 1}      # 같은 번호에 다른 점수를 매겼으면 확인하지 못한 것이다
     best = [n for n in range(1, len(picks) + 1) if scores.get(n) == SURE][:BEST]
-    maybe = [n for n in range(1, len(picks) + 1) if n not in best and scores.get(n, LOOK) >= LOOK]      # 점수가 없으면 확인하지 못한 것이다
+    rest = {n: scores.get(n, LOOK) for n in range(1, len(picks) + 1) if n not in best}      # 점수가 없으면 확인하지 못한 것이다
+    maybe = [n for n in rest if rest[n] >= LOOK]
+    if not best and not maybe:                             # 하나도 안 남으면 주제라도 맞는 것을 둔다. 고르지 않은 검색 결과보다 낫다
+        maybe = [n for n in rest if rest[n] == LOOK - 1]
     chosen = [picks[n - 1] for n in best]
     names = [index.items[h.idx]["name"] for h in chosen]
     text = answer["text"].strip() if isinstance(answer.get("text"), str) else ""
