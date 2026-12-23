@@ -18,10 +18,11 @@ def item(n, **values):
             "org_type": "중앙행정기관", "views": 0, "source": "정부24", "cond": None, **values}
 
 
-ITEMS = [item(n) for n in range(6)]
+ITEMS = [item(n) for n in range(6)]                 # 앞의 넷을 고르고, 나머지 둘은 고르지 않은 후보
 INDEX = gov.GovIndex(ITEMS)
 PICKS = [Hit(n, 100.0 - n, {}) for n in range(4)]
-NAMES = [ITEMS[h.idx]["name"] for h in PICKS]
+POOL = [*PICKS, Hit(4, 1.0, {}), Hit(5, 1.0, {})]
+NAMES = [ITEMS[h.idx]["name"] for h in POOL]
 
 
 def state(**values):
@@ -29,13 +30,13 @@ def state(**values):
 
 
 class ConfirmTests(unittest.TestCase):
-    def check_raw(self, reply, message="생활비가 걱정이에요", question="", st=None, index=INDEX, picks=PICKS):
+    def check_raw(self, reply, message="생활비가 걱정이에요", question="", st=None, index=INDEX, picks=PICKS, pool=POOL):
         def chat(messages, **kwargs):
             self.sent, self.options = "\n".join(m["content"] for m in messages), kwargs
             if isinstance(reply, Exception):
                 raise reply
             return reply, 30, "fake"
-        return confirm.check(index, picks, st or state(), message, 39, question, chat)
+        return confirm.check(index, picks, pool, st or state(), message, 39, question, chat)
 
     def check(self, scores, text="골랐어요.", **kwargs):
         """scores: 후보 번호 순서대로 매긴 점수"""
@@ -44,7 +45,7 @@ class ConfirmTests(unittest.TestCase):
 
     def test_only_sure_ones_go_to_the_top_and_poor_ones_are_dropped(self):
         got = self.check([2, 3, 1, 0])
-        self.assertEqual((got.best, got.maybe, got.text, got.tokens), ([PICKS[1]], [PICKS[0]], "골랐어요.", 30))
+        self.assertEqual((got.best, got.maybe, got.dropped, got.text, got.tokens, got.done), ([PICKS[1]], [PICKS[0]], PICKS[2:], "골랐어요.", 30, True))
 
     def test_at_most_two_at_the_top_and_the_rest_are_not_lost(self):
         got = self.check([3, 3, 3, 2])
@@ -59,23 +60,25 @@ class ConfirmTests(unittest.TestCase):
         for reply in (llm.LLMUnavailable("한도"), "엉뚱한 말", '{"checks": "3"}', "[1]"):
             with self.subTest(reply=reply):
                 got = self.check_raw(reply)
-                self.assertEqual((got.best, got.maybe, got.text), ([], PICKS, ""))
+                self.assertEqual((got.best, got.maybe, got.dropped, got.text, got.done), ([], PICKS, [], "", False))
         self.assertEqual((self.check([3]).best, self.check([3]).maybe), (PICKS[:1], PICKS[1:]))      # 점수를 빠뜨린 후보
 
-    def test_strange_scores_and_numbers_are_ignored(self):
-        rows = [{"number": 9, "score": 3}, {"number": True, "score": 3}, {"number": 2, "score": "3"}, "x", {"number": 1, "score": 3}, {"number": 1, "score": 0}]
+    def test_strange_scores_count_as_unchecked(self):
+        """없는 번호, 글자 점수, 범위 밖 점수, 같은 번호에 다른 점수"""
+        rows = [{"number": 9, "score": 3}, {"number": True, "score": 3}, "x", {"number": 1, "score": 3}, {"number": 2, "score": "3"},
+                {"number": 3, "score": -1}, {"number": 4, "score": 3}, {"number": 4, "score": 0}]
         got = self.check_raw(json.dumps({"checks": rows, "text": "골랐어요."}, ensure_ascii=False))
-        self.assertEqual((got.best, got.maybe), (PICKS[:1], PICKS[1:]))
+        self.assertEqual((got.best, got.maybe, got.dropped), (PICKS[:1], PICKS[1:], []))
 
     def test_unusable_text_is_dropped_but_benefits_stay(self):
         for bad in ("받을 수 있습니다.", "매달 20만원이에요.", f"{NAMES[1]}도 있어요.", f"{NAMES[1].replace(' ', '')}도 있어요.", "", None,
-                    "받으실 수 있는 혜택을 골라 봤어요.", "지원받으실 수 있을 거예요."):
+                    "받으실 수 있는 혜택을 골라 봤어요.", "지원받으실 수 있을 거예요.", f"{NAMES[5]}도 알아보세요.", "2개를 골랐어요."):      # 고르지 않은 후보의 이름, 화면과 다를 수 있는 개수
             with self.subTest(bad=bad):
                 got = self.check([3, 2, 0, 0], bad)
                 self.assertEqual((got.best, got.maybe, got.text), ([PICKS[0]], [PICKS[1]], ""))
 
     def test_numbers_the_user_or_the_code_knows_are_allowed(self):
-        text = f"39개 중에서 2개를 골랐어요. {NAMES[0]}부터 보세요."
+        text = f"39개 중에서 골라 봤어요. {NAMES[0]}부터 보세요."
         self.assertEqual(self.check([3, 3], text).text, text)
         self.assertEqual(self.check([3], "월세 50만원이 부담되시는군요.", message="월세 50만원이 부담돼요").text, "월세 50만원이 부담되시는군요.")
 
@@ -94,7 +97,7 @@ class ConfirmTests(unittest.TestCase):
 
     def test_other_name_inside_the_best_name_is_fine(self):
         index = gov.GovIndex([item(1, name="첫만남이용권 지원"), item(2, name="첫만남이용권")])
-        self.assertEqual(self.check([3, 2], "첫만남이용권 지원이 있어요.", index=index, picks=PICKS[:2]).text, "첫만남이용권 지원이 있어요.")
+        self.assertEqual(self.check([3, 2], "첫만남이용권 지원이 있어요.", index=index, picks=PICKS[:2], pool=PICKS[:2]).text, "첫만남이용권 지원이 있어요.")
 
     def test_only_the_question_of_the_buttons_is_asked(self):
         for said, expected in (("골랐어요.", "골랐어요.\n무주택이세요?"), ("많이 부담되시죠? 골랐어요.", "많이 부담되시죠? 골랐어요.\n무주택이세요?"),
@@ -105,8 +108,8 @@ class ConfirmTests(unittest.TestCase):
 
     def test_ai_reads_the_whole_content_of_each_pick(self):
         index = gov.GovIndex([item(0, cond={"age": [65, 120], "flags": []}), item(1, org="경기도 부천시", org_type="시군구"), item(2, source="복지로", target="검색용 주제")])
-        self.check([3, 3, 3], index=index, picks=PICKS[:3], st=state(age=[70, 70]))
-        for expected in ("[사용자의 말] 생활비가 걱정이에요", "나이: 70세", "내용: 요약 / 매달 20만원", "대상: 대상 글", "65~120세", "보건복지부 (전국)", "경기도 부천시 (이 지역만)"):
+        self.check([3, 3, 3], index=index, picks=PICKS[:3], pool=PICKS[:3], st=state(age=[70, 70]))
+        for expected in ("[사용자의 말] 생활비가 걱정이에요", "나이: 70세", "내용: 요약 / 매달 20만원", "대상: 대상 글", "65~120세", "보건복지부 (전국)", "경기도 부천시 (이 지역만)", "대상: 자료에 없음"):
             self.assertIn(expected, self.sent)
         self.assertNotIn("검색용 주제", self.sent)
         self.assertEqual(self.options["schema"], confirm.SCHEMA)

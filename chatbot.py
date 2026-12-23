@@ -1,7 +1,7 @@
-"""대화 한 번을 처리한다: 알아듣기(AI) → 거르기·순위·다음 질문(코드) → 고르고 말하기(AI).
+"""대화 한 번을 처리한다: 알아듣기(AI) → 거르기·순위·다음 질문(코드) → 고르기(AI) → 읽고 확인하며 말하기(AI).
 
 상태(조건, 건너뛴 질문)는 브라우저가 들고 있다가 매번 보낸다. 서버는 저장하지 않고 받을 때마다 다시 검사한다.
-버튼과 조건 수정은 message 없이 오며 고르기에만 AI를 부르고, 더 보기는 AI를 부르지 않는다. AI를 쓸 수 없으면 안내만 한다.
+버튼과 조건 수정은 message 없이 오며 고르기와 확인에만 AI를 부르고, 더 보기는 AI를 부르지 않는다. AI를 쓸 수 없으면 안내만 한다.
 """
 import json
 import re
@@ -93,11 +93,13 @@ def _question_text(question, state: dict) -> str:
     return who + QUESTION_TEXT[question.field]
 
 
-def _plain_answer(state: dict, total: int, picked: int, maybe: int, loose: bool, relax: list[dict], asking: str) -> str:
+def _plain_answer(state: dict, total: int, picked: int, maybe: int, checked: bool, loose: bool, relax: list[dict], asking: str) -> str:
     """고른 혜택이 없을 때와, AI가 쓴 문장을 그대로 쓸 수 없을 때 쓰는 문장."""
     if picked:
         about = f"‘{state['topic']}’ 관련 혜택" if state["topic"] else "조건에 맞는 혜택"
-        text = f"{about} {total}개 중에서 {picked}개를 골랐어요."
+        text = f"{about} {total}개 중에서 가장 맞는 혜택 {picked}개를 찾았어요."
+    elif maybe and not checked:
+        text = "지금은 혜택의 내용까지 확인하지 못했어요. 함께 살펴볼 만한 혜택을 보여 드릴게요."
     elif maybe:
         text = "확실히 맞는 혜택은 찾지 못했어요. 대신 함께 살펴볼 만한 혜택을 보여 드릴게요."
     elif total:
@@ -173,8 +175,8 @@ def turn(data: dict) -> dict:
     offset = offset if isinstance(offset, int) and offset > 0 else 0
     exclude = [s for s in exclude if isinstance(s, str)][:picker.SHOW] if isinstance(exclude, list) else []
 
-    # hits: 가장 맞는 혜택(찾는 내용과 달라 loose면 조건만 맞는 혜택), maybe: 함께 살펴볼 혜택, others: 관련 있을 수 있는 혜택
-    result = {"state": state, "hits": [], "maybe": [], "others": [], "total": 0, "loose": False, "relax": [], "question": None, "notices": [],
+    # hits: 가장 맞는 혜택(찾는 내용과 달라 loose면 조건만 맞는 혜택), maybe: 함께 살펴볼 혜택, others: 관련 있을 수 있는 혜택, dropped: 읽어 보니 맞지 않아 뺀 혜택의 id
+    result = {"state": state, "hits": [], "maybe": [], "others": [], "dropped": [], "checked": True, "total": 0, "loose": False, "relax": [], "question": None, "notices": [],
               "mode": "rules", "tokens": 0}
     if index is None:
         return {**result, "answer": NO_DATA, "mode": "unavailable"}
@@ -226,11 +228,12 @@ def turn(data: dict) -> dict:
             pick = picker.pick(index, pool, state, message, total, chat)
             result.update(tokens=tokens + pick.tokens, mode="ai")
             if pick.hits:
-                done = confirm.check(index, pick.hits, state, message, total, asking, chat)
+                done = confirm.check(index, pick.hits, pool, state, message, total, asking, chat)
                 best, maybe, spoken = done.best, done.maybe, done.text
-                result["tokens"] += done.tokens
+                known, dropped = {h.idx for h in ranked}, {h.idx for h in done.dropped}
+                result.update(tokens=result["tokens"] + done.tokens, checked=done.done, dropped=[index.items[i]["id"] for i in sorted(dropped & known)])
+                ranked = [h for h in ranked if h.idx not in dropped]
             if best or maybe:                                # 글자가 걸린 혜택이 없어 준비한 안내(relax, loose)는 필요 없다
-                known = {h.idx for h in ranked}
                 total = result["total"] = total + sum(h.idx not in known for h in best + maybe)      # '더 보기'의 남은 수를 셀 때 쓴다
                 result.update(hits=show(best), maybe=show(maybe), relax=[], loose=False)
         if not best and not maybe:
@@ -238,7 +241,7 @@ def turn(data: dict) -> dict:
     except llm.LLMUnavailable as e:                          # 조건은 그대로 돌려줘서 다시 시도할 수 있게 한다
         return {**result, "state": before, "hits": [], "maybe": [], "others": [], "total": 0, "question": None, "notices": [],
                 "answer": USED_UP if isinstance(e, DailyLimitReached) else TRY_LATER, "mode": "unavailable"}
-    result["answer"] = spoken or _plain_answer(state, total, len(best), len(maybe), result["loose"], result["relax"], asking)
-    if result["mode"] == "ai":
+    result["answer"] = spoken or _plain_answer(state, total, len(best), len(maybe), result["checked"], result["loose"], result["relax"], asking)
+    if result["mode"] == "ai" and result["checked"]:         # 확인하지 못한 답은 다른 사람에게 다시 주지 않는다
         cache.put(key, result)
     return result

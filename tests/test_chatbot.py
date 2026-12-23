@@ -119,11 +119,23 @@ class TurnTests(TurnBase):
     def test_every_pick_turned_down_shows_related_benefits(self):
         r = self.turn({"message": "월세가 부담돼요"}, self.MONTHLY, picked(1, 2, scores=[1, 0]))
         self.assertEqual((r["hits"], r["maybe"], len(r["others"]), r["total"]), ([], [], 4, 13))
+        self.assertEqual(r["dropped"], ["y0", "y1"])
+        self.assertFalse({"y0", "y1"} & {h["id"] for h in r["others"]})      # 버린 혜택이 다시 나오지 않는다
         self.assertIn("딱 맞는 혜택을 고르지 못했어요", r["answer"])
 
     def test_failed_check_keeps_the_picks_but_not_as_sure(self):
-        r = self.turn({"message": "월세가 부담돼요"}, self.MONTHLY, picked(1, 2)[0], llm.LLMUnavailable("한도"))
-        self.assertEqual((r["mode"], r["hits"], len(r["maybe"])), ("ai", [], 2))
+        ask = {"message": "월세가 부담돼요"}
+        for failure in (llm.LLMUnavailable("한도"), ("엉뚱한 말", 5, "m")):
+            with self.subTest(failure=failure):
+                r = self.turn(ask, self.MONTHLY, picked(1, 2)[0], failure)
+                self.assertEqual((r["mode"], r["hits"], len(r["maybe"]), r["checked"]), ("ai", [], 2, False))
+                self.assertIn("확인하지 못했어요", r["answer"])
+        self.assertEqual(self.turn(ask, self.MONTHLY, picked(1, 2))["mode"], "ai")      # 실패한 답을 다른 사람에게 다시 주지 않는다
+
+    def test_dropped_benefits_outside_the_search_do_not_change_the_count(self):
+        with mock.patch.object(chatbot.candidates, "build", return_value=[matcher.Hit(len(ITEMS) - 1, 1.0, {}), matcher.Hit(0, 1.0, {})]):
+            r = self.turn({"message": "월세가 부담돼요"}, self.MONTHLY, picked(1, 2, scores=[0, 3]))
+        self.assertEqual((r["dropped"], r["total"]), ([], 13))
 
     def test_button_calls_ai_twice_and_the_same_state_uses_the_cache(self):
         data = {"state": state(topic="월세", age=[20, 29], asked=1)}
@@ -155,7 +167,7 @@ class TurnTests(TurnBase):
 
     def test_plain_answer_tells_how_many_were_picked(self):
         r = self.turn({"state": state(topic="월세")}, picked(1, 2, text="받을 수 있습니다."))
-        self.assertTrue(r["answer"].startswith("‘월세’ 관련 혜택 13개 중에서 2개를 골랐어요."))
+        self.assertTrue(r["answer"].startswith("‘월세’ 관련 혜택 13개 중에서 가장 맞는 혜택 2개를 찾았어요."))
 
     def test_unknown_condition_is_marked_to_check(self):
         r = self.turn({"state": state(topic="월세", region=["경기도", ""], age=[25, 40])}, picked(1, 2, 3, 4))

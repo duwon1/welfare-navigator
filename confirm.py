@@ -34,7 +34,7 @@ checks: 모든 후보를 하나씩 확인한다.
 
 text: 사용자에게 할 말. 한국어 존댓말로 두세 문장
 - 사용자의 상황에 짧게 공감하거나 확인하고, 이름은 3점인 혜택에서만 한두 개 말한다.
-- 혜택의 금액, 기간, 조건은 쓰지 않는다. 자세한 내용은 화면의 카드에 있다.
+- 혜택의 금액, 기간, 조건과 고른 개수는 쓰지 않는다. 자세한 내용은 화면의 카드에 있다.
 - 받을 수 있다거나 대상이라고 단정하지 않는다. "받을 수 있는 혜택" 대신 "도움이 될 만한 혜택"이라고 쓴다.
 - 질문하지 않는다. 다음 질문은 이 글 뒤에 따로 붙는다.
 - 마크다운 기호와 이모지를 쓰지 않는다.
@@ -51,8 +51,10 @@ SCHEMA = {"type": "object", "properties": {"want": {"type": "string"}, "checks":
 class Checked:
     best: list[Hit]        # 가장 맞는 혜택
     maybe: list[Hit]       # 함께 살펴볼 혜택
+    dropped: list[Hit]     # 읽어 보니 맞지 않아 보이지 않을 혜택
     text: str              # AI가 쓴 말. 쓸 수 없으면 빈 문자열
     tokens: int
+    done: bool             # 확인했는가. 아니면 모두 maybe에 있다
 
 
 def _describe(number: int, item: dict) -> str:
@@ -61,13 +63,12 @@ def _describe(number: int, item: dict) -> str:
     lines = [f"{number}. {item['name'].strip()}", f"기관: {item['org']} ({where})", f"내용: {item['summary'][:MAX_TEXT]} / {item['benefit'][:MAX_TEXT]}"]
     if age and tuple(age) != (0, 120):
         lines.append(f"나이: {age[0]}~{age[1]}세")
-    if item.get("source") != "복지로":                      # 복지로의 대상 칸은 검색용 주제라 넘기지 않는다
-        lines.append(f"대상: {item['target'][:MAX_TEXT]}")
+    lines.append("대상: " + ("자료에 없음" if item.get("source") == "복지로" else item["target"][:MAX_TEXT]))      # 복지로의 대상 칸은 검색용 주제다
     return "\n   ".join(lines)
 
 
-def check(index, picks: list[Hit], state: dict, message: str, total: int, question: str, chat) -> Checked:
-    """question은 버튼과 함께 보여 줄 질문이다. 버튼과 다른 것을 묻지 않게 AI에게 맡기지 않고 글 뒤에 붙인다.
+def check(index, picks: list[Hit], pool: list[Hit], state: dict, message: str, total: int, question: str, chat) -> Checked:
+    """picks는 pool(AI가 본 후보)에서 고른 것이다. question은 버튼과 함께 보여 줄 질문이다. 버튼과 다른 것을 묻지 않게 AI에게 맡기지 않고 글 뒤에 붙인다.
     chat은 picker.pick 과 같다. 확인하지 못하면 버리지도 확실하다고 하지도 않고 모두 '함께 살펴볼 혜택'에 둔다."""
     items = [index.items[h.idx] for h in picks]
     rows = "\n".join(_describe(n, it) for n, it in enumerate(items, 1))
@@ -78,20 +79,23 @@ def check(index, picks: list[Hit], state: dict, message: str, total: int, questi
         answer = llm.read_json(reply)
     except (llm.LLMUnavailable, ValueError):
         answer = {}
-    scores: dict[int, int] = {}
+    given: dict[int, set] = {}
     for one in answer["checks"] if isinstance(answer.get("checks"), list) else []:
-        if isinstance(one, dict) and type(one.get("number")) is int and type(one.get("score")) is int:
-            scores.setdefault(one["number"], one["score"])
+        if isinstance(one, dict) and type(one.get("number")) is int and type(one.get("score")) is int and 0 <= one["score"] <= SURE:
+            given.setdefault(one["number"], set()).add(one["score"])
+    scores = {n: min(s) for n, s in given.items() if len(s) == 1}      # 같은 번호에 다른 점수를 매겼으면 확인하지 못한 것이다
     best = [n for n in range(1, len(picks) + 1) if scores.get(n) == SURE][:BEST]
     maybe = [n for n in range(1, len(picks) + 1) if n not in best and scores.get(n, LOOK) >= LOOK]      # 점수가 없으면 확인하지 못한 것이다
-    names = [items[n - 1]["name"] for n in best]
+    chosen = [picks[n - 1] for n in best]
+    names = [index.items[h.idx]["name"] for h in chosen]
     text = answer["text"].strip() if isinstance(answer.get("text"), str) else ""
     text = re.sub(r"[^.!?\n]*\?$", "", text).strip()          # AI가 따로 물은 마지막 질문은 지운다
     # 후보 글의 금액이 문장에 들어오지 않게, 숫자는 상황(앞에서 한 말은 빼고)과 위 칸의 이름에 있는 것만 허용한다
     now = picker.situation({**state, "need": ""}, message, total)
-    if (not best or not picker.is_safe(text, f"{now}\n{names}\n{len(best)}개")
-            or picker.mentions_others(text, names, [it["name"] for n, it in enumerate(items, 1) if n not in best])):
+    if (not best or not picker.is_safe(text, f"{now}\n{names}")
+            or picker.mentions_others(text, names, [index.items[h.idx]["name"] for h in pool if h not in chosen])):
         text = ""
     elif question:
         text += "\n" + question
-    return Checked([picks[n - 1] for n in best], [picks[n - 1] for n in maybe], text, tokens)
+    dropped = [h for n, h in enumerate(picks, 1) if n not in best and n not in maybe]
+    return Checked(chosen, [picks[n - 1] for n in maybe], dropped, text, tokens, bool(scores))

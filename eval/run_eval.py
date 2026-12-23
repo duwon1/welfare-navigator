@@ -103,7 +103,7 @@ def turn(data: dict) -> dict:
     for _ in range(3):
         start = time.perf_counter() - waited
         r = chatbot.turn(data)
-        if r["mode"] != "unavailable":
+        if r["mode"] != "unavailable" and r["checked"]:
             break
         retries += 1
     seconds["message" if data.get("message") else "button"].append(time.perf_counter() - waited - start)
@@ -112,7 +112,7 @@ def turn(data: dict) -> dict:
 
 def run_new(scenario: dict) -> dict:
     """첫마디로 시작해 봇이 묻는 것에만 답하고, 질문이 끝나면 멈춘다. 고른 혜택이 없으면 화면에 대신 보이는 혜택을 센다. 앞의 best개가 '가장 맞는 혜택'이다."""
-    keep = lambda r: {"hits": [[h["id"], h["name"], h["org"]] for h in r["hits"] + r["maybe"] or r["others"]], "picked": len(r["hits"] + r["maybe"]), "best": len(r["hits"]),
+    keep = lambda r: {"hits": [[h["id"], h["name"], h["org"]] for h in r["hits"] + r["maybe"] or r["others"]], "picked": len(r["hits"] + r["maybe"]), "best": 0 if r["loose"] else len(r["hits"]), "checked": r["checked"],
                       "total": r["total"], "loose": r["loose"], "mode": r["mode"]}
     r = first = turn({"message": scenario["first"]})
     talk = [scenario["first"]]

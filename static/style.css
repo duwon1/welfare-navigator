@@ -157,6 +157,7 @@ button { transition: background-color .15s, box-shadow .15s, color .15s; }
 
   .found { gap: 14px; }
   .found h2 { font-size: 1.7rem; }
+  .found h2.part { font-size: 1.35rem; }
   .cards { gap: 14px; }
   .card { grid-template-columns: 56px minmax(0, 1fr) auto; column-gap: 18px; padding: 22px 24px 18px; }
   .icon { width: 56px; height: 56px; border-radius: 18px; }

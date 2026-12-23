@@ -19,6 +19,14 @@ class ScoreTests(unittest.TestCase):
         results = {"old": {"T01": [], "T02": []}, "current": {"T01": [], "T02": [], "T03": []}, "new": {"T01": [], "T03": []}}
         self.assertEqual([c["id"] for c in score.common(results, self.CASES)], ["T01"])
 
+    def test_the_two_sections_are_counted_apart(self):
+        """앞의 best개가 '가장 맞는 혜택'이다"""
+        talks = [{"id": "T01", "last": {"hits": [["a", "", ""], ["x", "", ""], ["b", "", ""]], "picked": 3, "best": 2, "checked": True}},
+                 {"id": "T02", "last": {"hits": [["c", "", ""]], "picked": 1, "best": 0, "checked": False}},
+                 {"id": "T03", "last": {"hits": [["d", "", ""]], "picked": 0, "best": 0, "checked": True}}]      # 고른 것이 없어 검색 결과를 보인 것
+        self.assertEqual(score.sections(talks, self.CASES), {"top_shown": 2, "top_good": 1, "with_top_answer": 1, "empty_top": 2, "below_shown": 2, "below_good": 2,
+                                                             "with_answer": 2, "unchecked": 1})
+
 
 if __name__ == "__main__":
     unittest.main()

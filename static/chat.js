@@ -200,12 +200,12 @@ function makeResult(data) {
   found.append(foundTitle(data));
   if (data.hits.length) found.append(...(data.loose ? [] : [el('h2', 'part', '가장 맞는 혜택')]), cardList(data.hits));
   if (data.maybe.length) found.append(el('h2', 'part', '함께 살펴볼 혜택'), el('p', 'hint', '꼭 맞는지는 확실하지 않아요. 자세한 내용을 확인해 보세요.'), cardList(data.maybe));
-  if (data.total > picksOf(data).length) addRelated(found, data);
+  if (data.total > picksOf(data).length + data.dropped.length) addRelated(found, data);
   return found;
 }
 /* AI가 고르지 않은 혜택. 고른 것이 있으면 버튼을 눌러야 보이고, 하나도 없으면 처음부터 보인다 */
 function addRelated(found, data) {
-  const base = data.state, exclude = picksOf(data).map(h => h.id), left = data.total - exclude.length, cards = el('div', 'cards');
+  const base = data.state, exclude = [...picksOf(data).map(h => h.id), ...data.dropped], left = data.total - exclude.length, cards = el('div', 'cards');
   let offset = 0;
   const more = button('more', '', async () => {
     if (busy) return;
@@ -215,7 +215,7 @@ function addRelated(found, data) {
     add(next.others)?.querySelector('a.go')?.focus({ preventScroll: true });
   });
   function add(hits) {
-    if (!offset && hits.length) more.before(...(exclude.length ? [el('h2', '', '관련 있을 수 있는 혜택')] : []), cards);
+    if (!offset && hits.length) more.before(...(picksOf(data).length ? [el('h2', '', '관련 있을 수 있는 혜택')] : []), cards);
     const added = hits.map(makeCard);
     cards.append(...added);
     offset += hits.length;
