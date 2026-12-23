@@ -99,7 +99,7 @@ def check(index, picks: list[Hit], pool: list[Hit], state: dict, message: str, t
     chosen = [picks[n - 1] for n in best]
     names = [index.items[h.idx]["name"] for h in chosen]
     text = answer["text"].strip() if isinstance(answer.get("text"), str) else ""
-    text = re.sub(r"[^.!?\n]*\?$", "", text).strip()          # AI가 따로 물은 마지막 질문은 지운다
+    text = re.sub(r"[^.!?\n]*\?(\s*[^.!?\n]*(알려|말씀해|답해)[^.!?\n]*[.!]?)?$", "", text).strip()      # AI가 따로 물은 마지막 질문과 "알려 주시면…"은 지운다
     # 후보 글의 금액이 문장에 들어오지 않게, 숫자는 상황(앞에서 한 말은 빼고)과 위 칸의 이름에 있는 것만 허용한다
     now = picker.situation({**state, "need": ""}, message, total)
     if (not best or not picker.is_safe(text, f"{now}\n{names}")

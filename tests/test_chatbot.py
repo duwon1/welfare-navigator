@@ -3,6 +3,7 @@ import json
 import logging
 import sys
 import unittest
+from datetime import date
 from pathlib import Path
 from unittest import mock
 
@@ -300,6 +301,32 @@ class TurnTests(TurnBase):
         self.assertIn("월세 지원 청년 1", sent)
         self.assertNotIn("월세 지원 청년 2", sent)
         self.assertEqual((r["hits"], r["question"], r["state"]), ([], None, state(topic="월세")))
+
+    def detail(self, question, answer, **values):
+        """화면의 혜택 하나에 대해 묻고 답한다."""
+        one = {**item("d1", "에너지바우처"), "benefit": "월 60,000원", "deadline": "2026. 6. 15.(월) ~ 2026. 12. 31.(목)", **values}
+        with mock.patch.object(chatbot, "_gov", gov.GovIndex([one], "2026-12-22")):
+            return self.turn({"message": question, "state": state(topic="월세"), "shown": ["d1"]}, understood(intent="detail"), (answer, 20, "m"))["answer"]
+
+    def test_eligibility_is_never_promised_in_other_words(self):
+        for answer in ("네, 만 65세 이상이시면 신청하실 수 있습니다.", "네, 지원 대상에 해당합니다.", "네, 해당됩니다.", "네, 대상이 되십니다.", "네, 가능합니다.", "받으실 수도 있어요.", "지원을 받게 되세요."):
+            with self.subTest(answer=answer):
+                self.assertEqual(self.detail("저도 받을 수 있어요?", answer), chatbot.SEE_CARD)
+
+    def test_right_answers_about_the_benefit_are_kept(self):
+        for question, answer in (("언제까지 신청해요?", "2026년 12월 31일까지입니다."), ("얼마나 줘요?", "매월 6만원을 지원합니다."), ("그건 대상이 누구예요?", "저소득 가구가 대상입니다."),
+                                 ("뭘 받을 수 있어요?", "월 60,000원을 지원합니다."), ("어디서 신청해요?", "복지로에서 신청하실 수 있습니다.")):
+            with self.subTest(question=question):
+                self.assertEqual(self.detail(question, answer), answer)
+        for answer in ("2026년 11월 30일까지입니다.", "매월 7만원을 지원합니다."):      # 자료와 다른 날짜와 금액은 전처럼 막는다
+            self.assertEqual(self.detail("알려 주세요", answer), chatbot.SEE_CARD)
+
+    def test_ai_is_told_today_and_what_is_closed(self):
+        with mock.patch.object(chatbot.cards, "today", return_value=date(2027, 1, 2)):
+            self.detail("그거 지금 신청할 수 있어요?", "접수가 끝났어요.")
+        sent = str(self.ai.call_args)
+        self.assertIn("[오늘] 2027-01-02", sent)
+        self.assertIn("12. 31.(목) (접수 끝남)", sent)
 
     def test_no_result_says_which_condition_to_remove(self):
         with mock.patch.object(chatbot.candidates, "build", return_value=[]):

@@ -108,8 +108,26 @@ class ConfirmTests(unittest.TestCase):
         index = gov.GovIndex([item(1, name="첫만남이용권 지원"), item(2, name="첫만남이용권")])
         self.assertEqual(self.check([3, 2], "첫만남이용권 지원이 있어요.", index=index, picks=PICKS[:2], pool=PICKS[:2]).text, "첫만남이용권 지원이 있어요.")
 
+    def test_short_names_of_other_benefits_are_noticed(self):
+        """자료의 이름은 '주거급여 (맞춤형 급여)'인데 AI는 '주거급여'라고 줄여 말한다"""
+        index = gov.GovIndex([item(1, name="긴급복지 주거지원"), item(2, name="주거급여 (맞춤형 급여)"), item(3, name="재난적 의료비 지원 사업"), item(4, name="긴급복지 주거지원 사업")])
+        kwargs = dict(index=index, picks=PICKS[:2], pool=PICKS[:4])
+        for bad in ("주거급여가 도움이 될 만한 혜택이에요.", "재난적 의료비 지원도 살펴보세요."):
+            with self.subTest(bad=bad):
+                self.assertEqual(self.check([3, 0], bad, **kwargs).text, "")
+        self.assertEqual(self.check([3, 0], "긴급복지 주거지원이 도움이 될 만해요.", **kwargs).text, "긴급복지 주거지원이 도움이 될 만해요.")
+
+    def test_amounts_written_in_words_are_checked_too(self):
+        for bad in ("최대 백만원까지 지원하는 혜택이에요.", "매달 이십만 원을 지원해요.", "수백만원이 들어요."):
+            with self.subTest(bad=bad):
+                self.assertEqual(self.check([3], bad).text, "")
+        for good in ("생활비 지원이 필요하시군요.", "일원화된 창구에서 도와드려요.", "직원분께 물어보세요."):
+            with self.subTest(good=good):
+                self.assertEqual(self.check([3], good).text, good)
+
     def test_only_the_question_of_the_buttons_is_asked(self):
         for said, expected in (("골랐어요.", "골랐어요.\n무주택이세요?"), ("많이 부담되시죠? 골랐어요.", "많이 부담되시죠? 골랐어요.\n무주택이세요?"),
+                               ("골랐어요. 혹시 혼자 사시나요? 알려 주시면 더 잘 찾아 드릴게요.", "골랐어요.\n무주택이세요?"),
                                ("골랐어요. 혼자 사세요?", "골랐어요.\n무주택이세요?"), ("혼자 사세요?", "")):
             with self.subTest(said=said):
                 self.assertEqual(self.check([3], said, question="무주택이세요?").text, expected)
