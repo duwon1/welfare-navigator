@@ -3,7 +3,7 @@ name: 평가
 on:
   workflow_dispatch:
   push:
-    branches: [feat/guided-chat]
+    branches: [try/word-link]
 permissions:
   contents: read
 concurrency: eval
@@ -21,7 +21,7 @@ jobs:
       - run: .venv/bin/python fetch_data.py
       - name: 이전 버전 꺼내기
         run: |
-          mkdir ../current && git archive e325240 | tar -x -C ../current      # "비슷"한 혜택까지 고르던 버전
+          mkdir ../current && git archive e7a7e4f | tar -x -C ../current      # 앞 20개만 AI에게 보여 주던 버전
           mkdir -p ../current/data && cp data/*.json ../current/data/
       - name: 평가
         env:

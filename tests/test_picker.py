@@ -29,17 +29,6 @@ def state(**values):
     return conditions.clean_state({"topic": "생활비", **values})
 
 
-class CandidateTests(unittest.TestCase):
-    def test_pool_is_the_first_twenty(self):
-        self.assertEqual(picker.candidates(INDEX, HITS), HITS[1:21])
-
-    def test_local_benefits_wait_until_the_place_is_known(self):
-        for judged, kept in (({}, False), ({"region": "unknown"}, False), ({"region": "match"}, True)):      # 사는 곳을 모름, 시·도만 앎, 맞음
-            local = Hit(0, 100.0, judged)
-            with self.subTest(judged=judged):
-                self.assertEqual(local in picker.candidates(INDEX, [local, *HITS[1:]]), kept)
-
-
 class PickTests(unittest.TestCase):
     def pick_raw(self, reply, message="생활비가 걱정이에요", question="", st=None):
         def chat(messages, **kwargs):

@@ -7,6 +7,7 @@ import json
 import re
 
 import cache
+import candidates
 import cards
 import conditions
 import gov
@@ -218,10 +219,14 @@ def turn(data: dict) -> dict:
             result["question"] = {"field": question.field, "text": asking, "options": question.options,
                                   "change": question.change, "candidates": question.candidates}
         result["total"], picked, spoken = total, [], ""
-        if pool := picker.candidates(index, ranked):
+        if searching and (pool := candidates.build(index, ranked, state)):
             pick = picker.pick(index, pool, state, message, total, asking, chat)
             picked, spoken = pick.hits, pick.text
-            result.update(hits=show(picked), tokens=tokens + pick.tokens, mode="ai")
+            result.update(tokens=tokens + pick.tokens, mode="ai")
+            if picked:                                       # 글자가 걸린 혜택이 없어 준비한 안내(relax, loose)는 필요 없다
+                known = {h.idx for h in ranked}
+                total = result["total"] = total + sum(h.idx not in known for h in picked)      # '더 보기'의 남은 수를 셀 때 쓴다
+                result.update(hits=show(picked), relax=[], loose=False)
         if not picked:
             result["others"] = show(ranked[:PAGE])
     except llm.LLMUnavailable as e:                          # 조건은 그대로 돌려줘서 다시 시도할 수 있게 한다

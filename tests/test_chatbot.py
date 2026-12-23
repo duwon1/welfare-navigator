@@ -13,6 +13,7 @@ import conditions  # noqa: E402
 import gov  # noqa: E402
 import limits  # noqa: E402
 import llm  # noqa: E402
+import matcher  # noqa: E402
 
 
 def item(id, name, age=(0, 120), flags=("JA0322", "JA0410"), org="보건복지부", org_type="중앙행정기관", how="주민센터 방문"):
@@ -79,6 +80,17 @@ class TurnTests(TurnBase):
         self.assertEqual((r["mode"], r["answer"], self.ai.call_count), ("unavailable", chatbot.USED_UP, 0))
         self.assertIn("내일", r["answer"])
 
+    def test_a_pick_outside_the_search_result_is_counted(self):
+        """낱말표로 찾은 혜택은 검색 결과(total)에 없을 수 있다. '더 보기'의 남은 수가 틀리지 않게 함께 센다"""
+        with mock.patch.object(chatbot.candidates, "build", return_value=[matcher.Hit(len(ITEMS) - 1, 1.0, {})]):
+            r = self.turn({"message": "월세가 부담돼요"}, self.MONTHLY, picked(1))
+        self.assertEqual((r["hits"][0]["id"], r["total"]), (ITEMS[-1]["id"], 14))
+
+    def test_a_pick_replaces_the_no_match_guidance(self):
+        """글자가 걸린 혜택이 없어도 AI가 고르면, 조건을 지우라는 안내를 하지 않는다"""
+        r = self.turn({"message": "뱃삯이 비싸요", "state": state(age=[30, 30])}, understood(topic="뱃삯"), picked(1))
+        self.assertEqual((r["mode"], len(r["hits"]), r["loose"], r["relax"]), ("ai", 1, False, []))
+
     def test_only_picked_benefits_are_shown(self):
         r = self.turn({"message": "월세가 부담돼요"}, self.MONTHLY, picked(2, 1))
         self.assertEqual((len(r["hits"]), r["others"], r["total"], r["mode"]), (2, [], 13, "ai"))
@@ -104,11 +116,12 @@ class TurnTests(TurnBase):
             seen += [h["id"] for h in self.turn({"state": state(topic="월세"), "offset": offset, "exclude": ["y1"]})["others"]]
         self.assertEqual((len(seen), len(set(seen)), "y1" in seen), (12, 12, False))
 
-    def test_only_local_candidates_without_a_region_skip_the_ai(self):
+    def test_local_benefits_without_a_region_are_shown_but_not_offered_to_the_ai(self):
         local = [i for i in ITEMS if i["id"] == "b1" or i["id"].startswith("f")]
         with mock.patch.object(chatbot, "_gov", gov.GovIndex(local, "2026-12-22")):
-            r = self.turn({"state": state(topic="월세")})
-        self.assertEqual((r["hits"], [h["id"] for h in r["others"]], self.ai.call_count), ([], ["b1"], 0))
+            r = self.turn({"state": state(topic="월세")}, picked())
+        self.assertEqual((r["hits"], [h["id"] for h in r["others"]]), ([], ["b1"]))
+        self.assertNotIn("부천 월세 지원", str(self.ai.call_args))
 
     def test_plain_answer_tells_how_many_were_picked(self):
         r = self.turn({"state": state(topic="월세")}, picked(1, 2, text="받을 수 있습니다."))
@@ -138,13 +151,14 @@ class TurnTests(TurnBase):
         self.assertEqual((r["hits"], r["question"], r["state"]), ([], None, state(topic="월세")))
 
     def test_no_result_says_which_condition_to_remove(self):
-        r = self.turn({"state": state(topic="월세", age=[50, 50])})
-        self.assertEqual((r["total"], r["hits"]), (0, []))
+        with mock.patch.object(chatbot.candidates, "build", return_value=[]):
+            r = self.turn({"state": state(topic="월세", age=[50, 50])})
+        self.assertEqual((r["total"], r["hits"], self.ai.call_count), (0, [], 0))
         self.assertIn({"field": "age", "label": "나이", "count": 13}, r["relax"])
         self.assertIn("찾지 못했어요", r["answer"])
 
     def test_topic_without_result_shows_condition_matches_apart(self):
-        r = self.turn({"state": state(topic="우주여행", age=[28, 28])})
+        r = self.turn({"state": state(topic="우주여행", age=[28, 28])}, picked())      # AI가 대표 제도에서도 고르지 못했을 때
         self.assertEqual(r["total"], 0)
         self.assertTrue(r["hits"])
         self.assertTrue(r["loose"])

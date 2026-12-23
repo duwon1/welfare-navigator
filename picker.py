@@ -3,20 +3,20 @@ import json
 import re
 from dataclasses import dataclass
 
+import candidates
 import conditions
 import llm
 from matcher import Hit
 
-POOL, CONSIDER, SHOW = 20, 6, 4      # AI가 읽는 후보 수, 따져 보는 최대 개수, 보여 주는 최대 개수
+CONSIDER, SHOW = 6, 4      # 따져 보는 최대 개수, 보여 주는 최대 개수
 DIRECT, SIMILAR = "직접", "비슷"
 MAX_TOKENS = 1500          # 생각하는 데 쓰는 토큰까지 들어간다
-MAX_TEXT = 100             # 후보마다 보내는 내용과 대상의 길이
 INCOME = ("50% 이하", "51~75%", "76~100%", "101~200%", "200% 초과")
 # 자격을 단정하는 말. AI가 이렇게 쓰면 준비된 문장으로 바꾼다
 PROMISE_RE = re.compile(r"받(을|으실) 수 있(?!는지|을지)|자격이 (됩니다|돼요|되세요|있)|대상(입니다|이에요|이세요|이십니다|자입니다)")
 AMOUNT_RE = re.compile(r"\d[\d,.]*(?:만|천|백|억)*(?:원|%|퍼센트|배|개월|년|일|회)")      # 금액과 기간. 띄어쓰기를 없앤 글에서 찾는다
 
-PROMPT = f"""너는 복지 혜택을 함께 찾아 주는 친절한 안내원이다. [후보]를 모두 읽고 사용자에게 정말 도움이 되는 것을 고른 뒤, 정해진 JSON으로 답한다.
+PROMPT = f"""너는 복지 혜택을 함께 찾아 주는 친절한 안내원이다. [후보]를 모두 읽고 사용자에게 정말 도움이 되는 것을 고른 뒤, 정해진 JSON으로 답한다. 앞쪽 {candidates.DEEP}개는 내용까지, 나머지는 이름만 있다. 이름만 있어도 무엇을 해 주는지 분명하면 똑같이 고른다.
 
 picks: 도움이 될 만한 후보를 가장 도움이 되는 것부터 최대 {CONSIDER}개 적고, 하나씩 따져 본다. 화면에는 "직접"만 나온다.
 - number: 후보의 번호
@@ -61,11 +61,6 @@ def is_safe(text: str, context: str, promise: re.Pattern = PROMISE_RE) -> bool:
             and all(amount in known for amount in AMOUNT_RE.findall(_squash(text))))
 
 
-def candidates(index, hits: list[Hit]) -> list[Hit]:
-    """AI에게 보일 앞쪽 후보. 내가 사는 곳의 것인지 모르는 지역 혜택은 뺀다 (다른 도시의 혜택을 고르지 않게)."""
-    return [h for h in hits if not conditions.is_regional(index.items[h.idx]) or h.judged.get("region") == "match"][:POOL]
-
-
 def _situation(state: dict, message: str, total: int) -> str:
     known = [f"대상: {conditions.TARGETS[state['target']]}",
              "사는 곳: " + (" ".join(state["region"]).strip() if state["region"] else "모름")]
@@ -80,11 +75,6 @@ def _situation(state: dict, message: str, total: int) -> str:
                       f"[조건에 맞는 혜택] 모두 {total}개"])
 
 
-def _describe(number: int, item: dict) -> str:
-    target = "" if item.get("source") == "복지로" else f" / 대상: {item['target'][:MAX_TEXT]}"      # 복지로의 대상 칸은 검색용 주제라 넘기지 않는다
-    return f"{number}. {item['name']} ({item['org']}) 내용: {(item['summary'] or item['benefit'])[:MAX_TEXT]}{target}"
-
-
 def _mentions_unpicked(text: str, picked: list[str], others: list[str]) -> bool:
     text, *picked = map(_squash, [text, *picked])
     return any(name in text and not any(name in p for p in picked) for name in map(_squash, others))
@@ -95,7 +85,7 @@ def pick(index, pool: list[Hit], state: dict, message: str, total: int, question
     chat은 (messages, max_tokens=..., schema=...) → (글, 토큰, 모델). AI를 못 쓰거나 답을 읽을 수 없으면 LLMUnavailable."""
     situation = _situation(state, message, total)
     names = [index.items[h.idx]["name"] for h in pool]
-    rows = "\n".join(_describe(n, index.items[h.idx]) for n, h in enumerate(pool, 1))
+    rows = "\n".join(candidates.describe(index, pool))
     reply, tokens, _ = chat([{"role": "system", "content": PROMPT}, {"role": "user", "content": f"{situation}\n[후보]\n{rows}"}],
                             max_tokens=MAX_TOKENS, schema=SCHEMA)
     try:
