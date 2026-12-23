@@ -8,6 +8,7 @@
 """
 import re
 
+import income
 from gov import LOCAL_TYPES, SIDO_ALIASES, SIDO_TYPES
 
 SIDO = set(SIDO_ALIASES.values())
@@ -32,7 +33,7 @@ STATUS = {
     "multicultural": ("JA0401", "다문화", "home"),
     "defector": ("JA0402", "북한이탈주민", "home"),
 }
-FIELD_LABELS = {"region": "지역", "age": "나이", "income": "소득", **{k: v[1] for k, v in STATUS.items()}}
+FIELD_LABELS = {"region": "지역", "age": "나이", "household": "가족 수", "earnings": "소득", "income": "소득", **{k: v[1] for k, v in STATUS.items()}}
 GROUPS = {
     "life": {"JA0301", "JA0302", "JA0303", "JA0313", "JA0314", "JA0315", "JA0316", "JA0317", "JA0318", "JA0319",
              "JA0320", "JA0322", "JA0326", "JA0327", "JA0328", "JA0329", "JA0330"},
@@ -43,7 +44,8 @@ ANYONE = {"JA0322", "JA0410"}            # '해당사항없음' = 이 묶음의 
 # 봇이 먼저 물어보는 흔한 조건. 말하지 않았어도 해당할 수 있으니 특정한 사람만의 혜택으로 보지 않는다
 COMMON = {STATUS[name][0] for name in ("job_seeking", "employee", "college", "single_household", "no_house", "many_children")}
 INCOME_CODES = ["JA0201", "JA0202", "JA0203", "JA0204", "JA0205"]
-QUESTION_FIELDS = {"topic", "region", "age", "work", "birth", "single_household", "no_house", "many_children"}
+QUESTION_FIELDS = {"topic", "region", "age", "work", "birth", "single_household", "no_house", "many_children", "household", "earnings"}
+MAX_HOUSEHOLD, MAX_EARNINGS = 20, 100_000      # 명, 한 달에 만원
 MAX_TOPIC, MAX_TERMS, MAX_NAMES, MAX_WORD, MAX_NEED = 100, 3, 5, 20, 300
 _BIRTH_RE = re.compile(r"임신|임산부|출산|출생|태어|신생아|육아|보육|영아|아기|산모|난임")
 
@@ -64,12 +66,23 @@ def clean_state(raw: object) -> dict:
                  and region[0] in SIDO)
     age_ok = isinstance(age, list) and len(age) == 2 and all(_is_int(a, 0, 120) for a in age) and age[0] <= age[1]
     topic = raw.get("topic")
+    status = {k: v for k, v in status.items() if k in STATUS and isinstance(v, bool)} if isinstance(status, dict) else {}
+    household = raw["household"] if _is_int(raw.get("household"), 1, MAX_HOUSEHOLD) else None
+    earnings = raw["earnings"] if _is_int(raw.get("earnings"), 0, MAX_EARNINGS) else None
+    bracket, percent = raw["income"] if _is_int(raw.get("income"), 1, 5) else None, None
+    if earnings is not None:                  # 금액을 알면 구간은 여기서 계산한 것만 믿는다. 가족 수를 모르면 계산할 수 없다
+        size = household_size({"household": household, "status": status})
+        percent = income.percent(size, earnings, income.today()) if size else None
+        bracket = income.bracket(percent) if size else None
     return {
         "target": target if isinstance(target, str) and target in TARGETS else "me",
         "region": [region[0], region[1].strip()[:MAX_WORD]] if region_ok else None,
         "age": list(age) if age_ok else None,
-        "status": {k: v for k, v in status.items() if k in STATUS and isinstance(v, bool)} if isinstance(status, dict) else {},
-        "income": raw["income"] if _is_int(raw.get("income"), 1, 5) else None,
+        "status": status,
+        "household": household,               # 본인까지 함께 사는 사람 수
+        "earnings": earnings,                 # 가족 모두의 한 달 소득(만원)
+        "income": bracket,                    # 기준 중위소득의 다섯 구간. 비율을 직접 말했거나 버튼으로 고른 것일 수도 있다
+        "percent": percent,                   # 기준 중위소득의 약 몇 %인지. 금액으로 계산했을 때만
         "topic": topic.strip()[:MAX_TOPIC] if isinstance(topic, str) else "",
         "terms": [t[:MAX_WORD] for t in _strings(raw.get("terms"))[:MAX_TERMS]],
         "names": [n[:MAX_WORD] for n in _strings(raw.get("names"))[:MAX_NAMES]],
@@ -79,6 +92,15 @@ def clean_state(raw: object) -> dict:
     }
 
 
+def household_size(state: dict) -> int | None:
+    return state["household"] or (1 if state["status"].get("single_household") else None)
+
+
+def statuses(state: dict) -> dict[str, bool]:
+    """말한 상황. 가족 수를 알면 혼자 사는지도 안다."""
+    return {**state["status"], **({"single_household": state["household"] == 1} if state["household"] else {})}
+
+
 def contradicts(before: dict, after: dict) -> bool:
     """알던 조건을 바꾸거나 지웠는가? 그러면 앞에서 한 말에 옛 조건이 들어 있을 수 있다. 새로 더하거나 더 자세해진 것은 괜찮다.
     화면의 chat.js 에도 같은 규칙이 있다."""
@@ -86,7 +108,7 @@ def contradicts(before: dict, after: dict) -> bool:
     return bool(before["target"] != after["target"]
                 or (region and (not new_region or region[0] != new_region[0] or (region[1] and region[1] != new_region[1])))
                 or (age and (not new_age or new_age[0] < age[0] or new_age[1] > age[1]))
-                or (before["income"] and before["income"] != after["income"])
+                or any(before[name] is not None and before[name] != after[name] for name in ("household", "earnings", "income"))
                 or any(after["status"].get(name) != yes for name, yes in before["status"].items()))
 
 
@@ -159,7 +181,7 @@ def is_regional(item: dict) -> bool:
 def is_for_unmentioned_group(item: dict, state: dict) -> bool:
     """장애인, 농업인처럼 특정한 사람만 받는 혜택인데 사용자가 그렇다고 말하지 않았는가?"""
     flags = set((item.get("cond") or {}).get("flags") or ())
-    yes = {STATUS[name][0] for name, answer in state["status"].items() if answer}
+    yes = {STATUS[name][0] for name, answer in statuses(state).items() if answer}
     return any((targets := flags & GROUPS[group]) and not targets & (ANYONE | COMMON | yes) for group in ("life", "home"))
 
 
@@ -172,6 +194,6 @@ def judge(item: dict, state: dict) -> dict[str, str]:
         result["age"] = judge_age(item, state)
     if state["income"]:
         result["income"] = judge_income(item, state)
-    for name, answer in state["status"].items():
+    for name, answer in statuses(state).items():
         result[name] = judge_status(item, name, answer)
     return result

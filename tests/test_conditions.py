@@ -1,7 +1,9 @@
 """조건 검사와 혜택 비교 테스트."""
 import sys
 import unittest
+from datetime import date
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -65,6 +67,20 @@ class StatusTests(unittest.TestCase):
             self.assertEqual(conditions.judge(item(flags=flags), state(income=2)), {"income": expected})
 
 
+class FamilyTests(unittest.TestCase):
+    def test_family_size_tells_whether_one_lives_alone(self):
+        alone = item(flags=["JA0404"])
+        for values, expected in (({"household": 1}, {"single_household": "match"}), ({"household": 3}, {"single_household": "mismatch"}), ({}, {})):
+            with self.subTest(values=values):
+                self.assertEqual(conditions.judge(alone, state(**values)), expected)
+        self.assertNotIn("single_household", state(household=1)["status"])      # 화면의 조건 표시는 "가족 1명" 하나면 된다
+
+    def test_family_size(self):
+        for values, expected in (({"household": 3}, 3), ({"status": {"single_household": True}}, 1), ({"status": {"single_household": False}}, None), ({}, None)):
+            with self.subTest(values=values):
+                self.assertEqual(conditions.household_size(state(**values)), expected)
+
+
 class RegionTests(unittest.TestCase):
     def test_regions(self):
         bucheon, sungdong = ("경기도 부천시", "시군구"), ("서울특별시 성동구", "시군구")
@@ -99,6 +115,13 @@ class ContradictTests(unittest.TestCase):
             with self.subTest(change=change):
                 self.assertTrue(conditions.contradicts(before, state(**{**self.BEFORE, **change})))
 
+    def test_changing_family_size_or_earnings(self):
+        money = dict(household=2, earnings=250)
+        for change in ({"household": 3}, {"household": None}, {"earnings": 260}, {"earnings": None}):
+            with self.subTest(change=change):
+                self.assertTrue(conditions.contradicts(state(**money), state(**{**money, **change})))
+        self.assertFalse(conditions.contradicts(state(earnings=0), state(earnings=0, household=2)))      # 새로 알게 된 것은 괜찮다
+
     def test_adding_or_narrowing_is_fine(self):
         self.assertFalse(conditions.contradicts(state(), state(**self.BEFORE)))
         self.assertFalse(conditions.contradicts(state(region=["경기도", ""], age=[20, 29]), state(region=["경기도", "부천시"], age=[28, 28])))
@@ -106,13 +129,13 @@ class ContradictTests(unittest.TestCase):
 
 
 class CleanStateTests(unittest.TestCase):
-    EMPTY = {"target": "me", "region": None, "age": None, "status": {}, "income": None, "topic": "", "terms": [], "names": [], "need": "",
+    EMPTY = {"target": "me", "region": None, "age": None, "status": {}, "household": None, "earnings": None, "income": None, "percent": None, "topic": "", "terms": [], "names": [], "need": "",
              "skipped": [], "asked": 0}
 
     def test_garbage_becomes_empty_state(self):
         for raw in (None, [], "x", 3, {}, {"age": [-5, 999]}, {"age": [40, 20]}, {"age": [True, 3]}, {"age": ["1", "2"]},
                     {"status": {"hack": True, "job_seeking": "yes"}}, {"status": []}, {"region": ["화성", ""]},
-                    {"region": "서울"}, {"income": 9}, {"income": True}, {"target": {}}, {"terms": [1, {}]},
+                    {"region": "서울"}, {"income": 9}, {"income": True}, {"household": 0}, {"household": 21}, {"household": True}, {"household": "2"}, {"earnings": -1}, {"earnings": "250"}, {"percent": 60}, {"target": {}}, {"terms": [1, {}]},
                     {"skipped": [[], "hack"]}, {"asked": -3}, {"topic": 5}):
             with self.subTest(raw=raw):
                 self.assertEqual(conditions.clean_state(raw), self.EMPTY)
@@ -130,9 +153,28 @@ class CleanStateTests(unittest.TestCase):
         self.assertLessEqual(len(cleaned["region"][1]), 20)
 
     def test_good_values_are_kept(self):
-        good = {"target": "parent", "region": ["경기도", "부천시"], "age": [70, 70], "status": {"no_house": False}, "income": 1,
+        good = {"target": "parent", "region": ["경기도", "부천시"], "age": [70, 70], "status": {"no_house": False}, "household": 2, "earnings": None, "income": 1, "percent": None,
                 "topic": "의료비", "terms": ["진료비"], "names": ["의료급여"], "need": "병원비가 많이 나와요", "skipped": ["work"], "asked": 2}
         self.assertEqual(conditions.clean_state(good), good)
+
+    def income_of(self, **values):
+        with mock.patch.object(conditions.income, "today", return_value=date(2026, 12, 23)):
+            got = state(**values)
+        return got["income"], got["percent"]
+
+    def test_income_is_worked_out_from_family_size_and_earnings(self):
+        self.assertEqual(self.income_of(household=2, earnings=250), (2, 60))
+        self.assertEqual(self.income_of(household=4, earnings=0), (1, 0))            # 소득이 없는 것은 모르는 것이 아니다
+        self.assertEqual(self.income_of(status={"single_household": True}, earnings=200), (3, 78))      # 혼자 산다고 했으면 1명이다
+
+    def test_income_waits_for_the_family_size(self):
+        self.assertEqual(self.income_of(earnings=250), (None, None))
+        self.assertEqual(self.income_of(earnings=250, status={"single_household": False}), (None, None))
+
+    def test_worked_out_income_wins_over_what_the_browser_sent(self):
+        self.assertEqual(self.income_of(household=2, earnings=250, income=5, percent=999), (2, 60))
+        self.assertEqual(self.income_of(earnings=250, income=5), (None, None))       # 가족 수를 지웠으면 옛 구간도 믿지 않는다
+        self.assertEqual(self.income_of(household=2, income=5, percent=999), (5, None))      # 비율이나 금액 구간을 직접 고른 것은 그대로 둔다
 
 
 if __name__ == "__main__":
