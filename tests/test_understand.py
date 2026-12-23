@@ -118,19 +118,27 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(same.state["household"], 4)
 
     def test_a_ratio_said_directly_replaces_the_amount(self):
-        update = self.parse("중위소득 80%래요", {"set": [fact("income", 3, "중위소득 80%")]}, state(household=2, earnings=250))
-        self.assertEqual(update.state, state(household=2, income=3))
+        update = self.parse("중위소득 80%래요", {"set": [fact("income", 80, "중위소득 80%")]}, state(household=2, earnings=250))
+        self.assertEqual(update.state, state(household=2, percent=80))
+
+    def test_the_bracket_of_a_ratio_is_decided_by_code(self):
+        for said, expected in ((50, 1), (51, 2), (80, 3), (100, 3), (180, 4), (250, 5), (0, 1)):
+            with self.subTest(said=said):
+                got = self.parse("중위소득 비율이요", {"set": [fact("income", said, "중위소득 비율")]}).state
+                self.assertEqual((got["income"], got["percent"]), (expected, said))
+        for broken in (-1, 1001, "80", True, None):
+            self.assertIsNone(self.parse("중위소득 비율이요", {"set": [fact("income", broken, "중위소득 비율")]}).state["income"])
 
     def test_a_ratio_survives_hearing_the_family_size_for_the_first_time(self):
-        update = self.parse("둘이 사는데 중위소득 80%래요", {"set": [fact("household", 2, "둘이"), fact("income", 3, "중위소득 80%")]})
-        self.assertEqual(update.state, state(household=2, income=3))
+        update = self.parse("둘이 사는데 중위소득 80%래요", {"set": [fact("household", 2, "둘이"), fact("income", 80, "중위소득 80%")]})
+        self.assertEqual(update.state, state(household=2, percent=80))
         self.assertEqual(self.parse("둘이 살아요", {"set": [fact("household", 2, "둘이")]}, state(income=3)).state, state(household=2, income=3))
         alone = state(status={"single_household": True}, income=3)      # 1명의 금액 버튼으로 고른 구간이다
         self.assertEqual(self.parse("이제 둘이 살아요", {"set": [fact("household", 2, "둘이")]}, alone).state, state(household=2))
 
     def test_a_ratio_is_kept_when_the_amount_said_with_it_cannot_be_used(self):
-        both = {"set": [fact("income", 3, "중위소득 80%"), fact("earnings", money((250, "month")), "월 250")]}
-        self.assertEqual(self.parse("월 250이고 중위소득 80%래요", dict(both)).state, state(income=3))
+        both = {"set": [fact("income", 80, "중위소득 80%"), fact("earnings", money((250, "month")), "월 250")]}
+        self.assertEqual(self.parse("월 250이고 중위소득 80%래요", dict(both)).state, state(percent=80))
         self.assertEqual(self.parse("월 250이고 중위소득 80%래요", dict(both), state(household=2)).state, state(household=2, earnings=250))
 
     def test_removing_income_leaves_nothing_behind(self):

@@ -144,7 +144,7 @@ class CleanStateTests(unittest.TestCase):
     def test_garbage_becomes_empty_state(self):
         for raw in (None, [], "x", 3, {}, {"age": [-5, 999]}, {"age": [40, 20]}, {"age": [True, 3]}, {"age": ["1", "2"]},
                     {"status": {"hack": True, "job_seeking": "yes"}}, {"status": []}, {"region": ["화성", ""]},
-                    {"region": "서울"}, {"income": 9}, {"income": True}, {"household": 0}, {"household": 21}, {"household": True}, {"household": "2"}, {"earnings": -1}, {"earnings": "250"}, {"percent": 60}, {"target": {}}, {"terms": [1, {}]},
+                    {"region": "서울"}, {"income": 9}, {"income": True}, {"household": 0}, {"household": 21}, {"household": True}, {"household": "2"}, {"earnings": -1}, {"earnings": "250"}, {"percent": -1}, {"percent": 1001}, {"percent": "60"}, {"target": {}}, {"terms": [1, {}]},
                     {"skipped": [[], "hack"]}, {"asked": -3}, {"topic": 5}):
             with self.subTest(raw=raw):
                 self.assertEqual(conditions.clean_state(raw), self.EMPTY)
@@ -184,7 +184,8 @@ class CleanStateTests(unittest.TestCase):
     def test_worked_out_income_wins_over_what_the_browser_sent(self):
         self.assertEqual(self.income_of(household=2, earnings=250, income=5, percent=999), (2, 60))
         self.assertEqual(self.income_of(earnings=250, income=5), (None, None))       # 가족 수를 지웠으면 옛 구간도 믿지 않는다
-        self.assertEqual(self.income_of(household=2, income=5, percent=999), (5, None))      # 비율이나 금액 구간을 직접 고른 것은 그대로 둔다
+        self.assertEqual(self.income_of(household=2, income=5), (5, None))           # 금액 버튼으로 고른 구간은 그대로 둔다
+        self.assertEqual(self.income_of(income=5, percent=80), (3, 80))              # 비율을 말했으면 구간은 비율로 정한다
 
 
 if __name__ == "__main__":

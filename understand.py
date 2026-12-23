@@ -29,7 +29,7 @@ PROMPT = """너는 복지 혜택 챗봇에서 사용자의 말을 조건으로 �
   - 더하거나 나누지 않고 말한 금액을 만원 단위로만 바꾼다. 2,500,000원은 250이다. "200에서 250쯤"처럼 범위로 말하면 큰 금액 하나만 적는다
   - 버는 사람이 없거나 소득이 전혀 없다고 말하면 [{"amount": 0, "per": "month"}]. "돈이 없어요", "생활비가 부족해요"는 소득이 없다는 말이 아니다
   - 버는 돈이 아닌 금액은 넣지 않는다: 월세, 보증금, 병원비, 등록금, 물건값, 빚, 대출, 저축, 가게 매출, 받고 싶은 지원금, 예전에 벌던 돈. 시급, 일당, 주급만 말해도 null
-- income: 기준 중위소득 1(50% 이하) 2(51~75%) 3(76~100%) 4(101~200%) 5(200% 초과). "중위소득 80%"처럼 비율을 직접 말했을 때만. 금액으로 짐작하지 않는다
+- income: 기준 중위소득의 몇 %인지 직접 말했을 때 그 숫자. "중위소득 80%"는 80, "중위소득 50% 이하"는 50, "중위 100% 넘어요"는 101. 금액으로 짐작하지 않는다
 - job_seeking: 일자리를 찾는 중, 취업 준비 중, 실직해서 구직 중
 - employee: 직장인, 회사에 다님
 - college: 대학생, 대학교에 다님
@@ -133,9 +133,8 @@ def _with_fact(index, state: dict, name: str, value) -> dict | None:
     if name in ("region", "age", "household", "earnings", "income"):
         if name == "household" and conditions.household_size(state) not in (None, value):      # 옛 가족 수로 고른 구간과 "혼자 산다"는 말은 버린다
             state = without(without(state, "household"), "single_household")
-        if name == "income":
-            state = {**state, "earnings": None}
-        new = conditions.clean_state({**state, name: value})
+        change = {"earnings": None, "income": None, "percent": value} if name == "income" else {name: value}      # 구간은 비율을 보고 코드가 정한다
+        new = conditions.clean_state({**state, **change})
         return new if new[name] is not None else None
     if name in conditions.STATUS and isinstance(value, bool):
         size = conditions.household_size(state)
@@ -158,7 +157,7 @@ def without(state: dict, name: str) -> dict:
     if name in ("earnings", "income"):
         return {**state, "earnings": None, "income": None, "percent": None}
     if name == "household":                      # 금액 없이 고른 구간은 가족 수에 맞춘 것이라 함께 지운다. 금액은 남겨 다시 계산한다
-        return conditions.clean_state({**state, "household": None, "income": None})
+        return conditions.clean_state({**state, "household": None, "income": None, "percent": None})
     return {**state, "status": {k: v for k, v in state["status"].items() if k != name}}
 
 
@@ -168,7 +167,7 @@ def _list(value) -> list:
 
 def parse(index, message: str, state: dict, asked: str | None, chat, shown: bool = False) -> Update:
     """AI로 읽는다. chat은 (messages, max_tokens=..., schema=...) → (글, 토큰, 모델). AI를 못 쓰면 LLMUnavailable이 그대로 나간다."""
-    known = {k: state[k] for k in ("target", "region", "age", "household", "earnings", "income", "status", "topic")}
+    known = {k: state[k] for k in ("target", "region", "age", "household", "earnings", "status", "topic")} | {"income": state["percent"]}
     context = (f"[지금까지 아는 조건] {json.dumps(known, ensure_ascii=False)}\n[직전 질문] {ASKED.get(asked, '없음')}\n"
                f"[화면의 혜택] {'있음' if shown else '없음'}")
     text, tokens, _ = chat([{"role": "system", "content": PROMPT + "\n\n" + context}, {"role": "user", "content": message}],

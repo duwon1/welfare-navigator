@@ -211,7 +211,7 @@ class TurnTests(TurnBase):
         words = understood(earnings={"value": [{"amount": 250, "per": "month"}], "quote": "250"})
         r = self.turn({"message": "250쯤", "state": state(topic="월세", household=2, asked=1), "asked": "earnings"}, words, picked(1))
         self.assertEqual((r["state"]["earnings"], r["state"]["skipped"]), (250, []))
-        r = self.turn({"message": "중위소득 80%요", "state": state(topic="월세", household=2, asked=1), "asked": "earnings"}, understood(income={"value": 3, "quote": "80%"}), picked(1))
+        r = self.turn({"message": "중위소득 80%요", "state": state(topic="월세", household=2, asked=1), "asked": "earnings"}, understood(income={"value": 80, "quote": "80%"}), picked(1))
         self.assertEqual((r["state"]["income"], r["state"]["skipped"]), (3, []))
 
     def test_saying_one_does_not_know_skips_the_question(self):

@@ -45,7 +45,7 @@ ANYONE = {"JA0322", "JA0410"}            # '해당사항없음' = 이 묶음의 
 COMMON = {STATUS[name][0] for name in ("job_seeking", "employee", "college", "single_household", "no_house", "many_children")}
 INCOME_CODES = ["JA0201", "JA0202", "JA0203", "JA0204", "JA0205"]
 QUESTION_FIELDS = {"topic", "region", "age", "work", "birth", "single_household", "no_house", "many_children", "household", "earnings"}
-MAX_HOUSEHOLD, MAX_EARNINGS = 20, 100_000      # 명, 한 달에 만원
+MAX_HOUSEHOLD, MAX_EARNINGS, MAX_PERCENT = 20, 100_000, 1000      # 명, 한 달에 만원, 기준 중위소득의 %
 MAX_TOPIC, MAX_TERMS, MAX_NAMES, MAX_WORD, MAX_NEED = 100, 3, 5, 20, 300
 _BIRTH_RE = re.compile(r"임신|임산부|출산|출생|태어|신생아|육아|보육|영아|아기|산모|난임")
 
@@ -71,7 +71,8 @@ def clean_state(raw: object) -> dict:
     if household:                             # 전에 "혼자 산다"고 한 말과 겹치거나 어긋나지 않게 한다
         status.pop("single_household", None)
     earnings = raw["earnings"] if _is_int(raw.get("earnings"), 0, MAX_EARNINGS) else None
-    bracket, percent = raw["income"] if _is_int(raw.get("income"), 1, 5) else None, None
+    percent = raw["percent"] if _is_int(raw.get("percent"), 0, MAX_PERCENT) else None      # 비율을 직접 말한 것
+    bracket = income.bracket(percent) if percent is not None else raw["income"] if _is_int(raw.get("income"), 1, 5) else None
     if earnings is not None:                  # 금액을 알면 구간은 여기서 계산한 것만 믿는다. 가족 수를 모르면 계산할 수 없지만 0원은 몇 명이든 0%다
         size = household_size({"household": household, "status": status}) or (None if earnings else 1)
         percent = income.percent(size, earnings, income.today()) if size else None
@@ -83,8 +84,8 @@ def clean_state(raw: object) -> dict:
         "status": status,
         "household": household,               # 본인까지 함께 사는 사람 수
         "earnings": earnings,                 # 가족 모두의 한 달 소득(만원)
-        "income": bracket,                    # 기준 중위소득의 다섯 구간. 비율을 직접 말했거나 버튼으로 고른 것일 수도 있다
-        "percent": percent,                   # 기준 중위소득의 약 몇 %인지. 금액으로 계산했을 때만
+        "income": bracket,                    # 기준 중위소득의 다섯 구간
+        "percent": percent,                   # 기준 중위소득의 약 몇 %인지. 금액 버튼으로 고르면 구간만 안다
         "topic": topic.strip()[:MAX_TOPIC] if isinstance(topic, str) else "",
         "terms": [t[:MAX_WORD] for t in _strings(raw.get("terms"))[:MAX_TERMS]],
         "names": [n[:MAX_WORD] for n in _strings(raw.get("names"))[:MAX_NAMES]],

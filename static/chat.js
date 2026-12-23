@@ -58,7 +58,7 @@ function conditionList() {
   for (const [name, yes] of Object.entries(state.status)) list.push([name, CONFIG.statuses[name] + (yes ? '' : ' 아님'), CONFIG.statuses[name]]);
   if (state.household) list.push(['household', `가족 ${state.household}명`, '가족 수']);
   if (state.earnings !== null) list.push(['earnings', !state.earnings ? '소득 없음' : `월 ${state.earnings.toLocaleString()}만원` + (state.percent === null ? '' : ` · 중위소득 약 ${state.percent}%`), '소득']);
-  else if (state.income) list.push(['income', '중위소득 ' + INCOME[state.income - 1], '소득']);
+  else if (state.income) list.push(['income', '중위소득 ' + (state.percent === null ? INCOME[state.income - 1] : `${state.percent}%`), '소득']);
   return list;
 }
 function drawBar() {

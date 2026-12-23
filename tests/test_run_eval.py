@@ -51,6 +51,13 @@ class IncomeTests(unittest.TestCase):
         with mock.patch.object(run_eval, "patient_chat", return_value=("{깨진", 1, "fake")):
             self.assertFalse(run_eval.read_income({"id": "I04", "message": "월세가 50만원이에요", "household": None, "earnings": None})["right"])
 
+    def test_a_ratio_is_compared_only_when_the_answer_has_one(self):
+        reply = {"topic": "월세", "income": {"value": 80, "quote": "중위소득 80%"}}
+        with mock.patch.object(run_eval, "patient_chat", return_value=(json.dumps(reply, ensure_ascii=False), 1, "fake")):
+            case = {"id": "I41", "message": "중위소득 80%인데 월세가 부담돼요", "household": None, "earnings": None}
+            self.assertEqual([run_eval.read_income({**case, "percent": p})["right"] for p in (80, 75)], [True, False])
+            self.assertTrue(run_eval.read_income(case)["right"])
+
     def test_living_alone_counts_as_one(self):
         reply = {"topic": "없음", "single_household": {"value": True, "quote": "혼자"}}
         with mock.patch.object(run_eval, "patient_chat", return_value=(json.dumps(reply, ensure_ascii=False), 1, "fake")):
