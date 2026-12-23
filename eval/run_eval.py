@@ -3,6 +3,7 @@
 실행: python eval/run_eval.py <고치기 전 버전 폴더> [talk|extraction]     (무료 한도 때문에 나눠서 돌릴 수 있다)
       python eval/run_eval.py --dev           (고칠 때 쓰는 연습용 문장 dev.json 만)
       python eval/run_eval.py --practice      (고칠 때 쓰는 연습용 상황 scenarios5.json 만)
+      python eval/run_eval.py --income        (가족 수와 소득을 말하는 문장 income.json 만)
 (필요: GEMINI_API_KEY, data/ 의 혜택 자료)
 고치기 전 버전은 커밋 22168e0 을 꺼낸 폴더이고, 같은 혜택 자료를 data/ 에 넣어 둔다. results/ 의 앞선 결과는 그때의 평가 코드로 만들었다.
 """
@@ -83,6 +84,13 @@ def read_message(case: dict) -> dict:
     update = understand.parse(chatbot._gov, case["message"], before, case["asked"], patient_chat)
     return {"id": case["id"], "got": {k: update.state[k] for k in FIELDS}, "intent": update.intent, "dropped": update.dropped,
             "topic": update.state["topic"], "terms": update.state["terms"], "names": update.state["names"]}
+
+
+def read_income(case: dict) -> dict:
+    """처음 하는 말로 듣는다. 혼자 산다고만 했어도 가족 수 1명으로 센다."""
+    state = understand.parse(chatbot._gov, case["message"], conditions.clean_state({}), None, patient_chat).state
+    got = {"household": conditions.household_size(state), "earnings": state["earnings"]}
+    return {"id": case["id"], **got, "right": got == {k: case[k] for k in got}}
 
 
 # ---------- 대화 시나리오 ----------
@@ -168,6 +176,16 @@ def main() -> None:
             right = r["got"] == case["expected"] and bool(r["topic"]) == case["has_topic"]
             print("O" if right else "X", case["message"], "" if right else json.dumps([r, case["expected"]], ensure_ascii=False), r["topic"], r["terms"], r["names"])
         print(models)
+        return
+    if sys.argv[1] == "--income":
+        cases = {c["id"]: c for c in load("income.json")}
+        rows = as_far_as_possible(read_income, list(cases.values()))
+        for r in rows:
+            c = cases[r["id"]]
+            print("O" if r["right"] else "X", c["message"], "" if r["right"] else f"→ 가족 {r['household']} 소득 {r['earnings']} (정답 {c['household']}, {c['earnings']})")
+        heard = [r["id"] for r in rows if r["earnings"] is not None and cases[r["id"]]["earnings"] is None]
+        print(f"맞음 {sum(r['right'] for r in rows)} / {len(rows)}, 소득이 아닌 돈을 소득으로 들은 것 {heard}", models)
+        save({"income": rows})
         return
     practice, part = sys.argv[1] == "--practice", sys.argv[2] if len(sys.argv) > 2 else ""
     results = {"data_date": chatbot._gov.collected_at[:10]}
