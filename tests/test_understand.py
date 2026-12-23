@@ -80,6 +80,48 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(self.parse("28", {"set": [fact("age", [28, 28], "28")]}, asked="age").state["age"], [28, 28])
         self.assertIn("age", str(self.sent))
 
+    def test_earnings_are_added_up_by_code(self):
+        said = "저 200, 남편 300 벌고 연봉은 3600이에요"
+        for amounts, per, expected in (([250], "month", 250), ([200, 300], "month", 500), ([3600], "year", 300), ([0], "month", 0),
+                                       ([], "month", None), ([-5], "month", None), (["250"], "month", None), ([250], "week", None), (250, "month", None), ([99999, 99999], "month", None)):
+            with self.subTest(amounts=amounts, per=per):
+                update = self.parse(said, {"set": [fact("earnings", {"amounts": amounts, "per": per}, said)]})
+                self.assertEqual((update.state["earnings"], update.dropped), (expected, [] if expected is not None else ["earnings"]))
+
+    def test_earnings_need_words_from_the_message(self):
+        update = self.parse("월세가 50만원이에요", {"topic": "월세", "set": [fact("earnings", {"amounts": [250], "per": "month"}, "월 250 벌어요")]})
+        self.assertEqual((update.state["earnings"], update.dropped), (None, ["earnings"]))
+
+    def test_family_size_and_earnings_in_one_message(self):
+        update = self.parse("엄마랑 둘이 살고 한 달에 250 정도 벌어요", {"set": [
+            fact("household", 2, "엄마랑 둘이 살고"), fact("earnings", {"amounts": [250], "per": "month"}, "한 달에 250"), fact("income", 5, "250")]})
+        self.assertEqual((update.state["household"], update.state["earnings"], update.state["income"]), (2, 250, 2))      # AI가 짐작한 구간보다 계산이 이긴다
+
+    def test_new_family_size_drops_what_was_chosen_for_the_old_one(self):
+        chosen = state(household=2, income=3)              # 2명일 때의 금액 버튼으로 고른 구간
+        update = self.parse("아 셋이 살아요", {"set": [fact("household", 3, "셋이")]}, chosen)
+        self.assertEqual(update.state, state(household=3))
+        self.assertEqual(self.parse("둘이 사는데 또 있나요", {"set": [fact("household", 2, "둘이")]}, chosen).state, chosen)      # 같은 말을 또 한 것이다
+        update = self.parse("동생도 들어와서 둘이 살아요", {"set": [fact("household", 2, "둘이")]}, state(status={"single_household": True}, earnings=200))
+        self.assertEqual(update.state, state(household=2, earnings=200))
+
+    def test_saying_one_lives_alone_replaces_the_family_size(self):
+        update = self.parse("이제 혼자 살아요", {"set": [fact("single_household", True, "혼자 살아요")]}, state(household=3, earnings=200))
+        self.assertEqual(update.state, state(status={"single_household": True}, earnings=200))
+        same = self.parse("네 식구랑 살아요", {"set": [fact("single_household", False, "식구랑 살아요")]}, state(household=4))
+        self.assertEqual(same.state["household"], 4)
+
+    def test_a_ratio_said_directly_replaces_the_amount(self):
+        update = self.parse("중위소득 80%래요", {"set": [fact("income", 3, "중위소득 80%")]}, state(household=2, earnings=250))
+        self.assertEqual(update.state, state(household=2, income=3))
+
+    def test_removing_income_leaves_nothing_behind(self):
+        known = state(household=2, earnings=250, topic="월세")
+        for name in ("earnings", "income"):
+            self.assertEqual(understand.without(known, name), state(household=2, topic="월세"), name)
+        self.assertEqual(understand.without(known, "household"), state(earnings=250, topic="월세"))
+        self.assertEqual(understand.without(state(household=2, income=3), "household"), state())
+
     def test_ambiguous_district_needs_a_city(self):
         self.assertIsNone(self.parse("중구 살아요", {"set": [fact("region", "중구", "중구")]}).state["region"])
         self.assertEqual(self.parse("부산 중구 살아요", {"set": [fact("region", "부산 중구", "부산 중구")]}).state["region"],
@@ -125,7 +167,7 @@ class ParseTests(unittest.TestCase):
     def test_every_condition_has_a_slot_in_the_schema(self):
         self.parse("안녕", {"intent": "other"})
         schema = self.options["schema"]
-        self.assertTrue(set(conditions.STATUS) | {"target", "region", "age", "income", "topic", "terms", "remove", "intent"} <= set(schema["properties"]))
+        self.assertTrue(set(conditions.STATUS) | {"target", "region", "age", "household", "earnings", "income", "topic", "terms", "remove", "intent"} <= set(schema["properties"]))
         self.assertEqual(set(schema["required"]), set(schema["properties"]))
         self.assertIs(schema["additionalProperties"], False)
 

@@ -2,7 +2,9 @@
 import json
 import sys
 import unittest
+from datetime import date
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -75,6 +77,14 @@ class PickTests(unittest.TestCase):
         for expected in ("대상: 부모님", "사는 곳: 경기도 부천시", "나이: 70~79세", "중위소득 50% 이하", "장애인", "무주택 아님"):
             self.assertIn(expected, self.sent)
         self.assertNotIn("[사용자의 말]", self.sent)
+
+    def test_ai_is_told_the_family_size_and_how_much_they_earn(self):
+        with mock.patch.object(conditions.income, "today", return_value=date(2026, 12, 23)):
+            self.pick([1], st=state(household=2, earnings=250))
+        for expected in ("가족 2명", "소득: 기준 중위소득 51~75% (약 60%)"):
+            self.assertIn(expected, self.sent)
+        self.pick([1], st=state(income=2))
+        self.assertNotIn("약", self.sent.split("[아는 조건]")[1].split("\n")[0])
 
     def test_buttons_still_send_what_the_user_said_first(self):
         said = state(need="집주인이 전세금을 안 돌려줘요")

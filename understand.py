@@ -24,7 +24,9 @@ PROMPT = """너는 복지 혜택 챗봇에서 사용자의 말을 조건으로 �
 - 나머지 조건은 모두 target의 사실이다. 말하는 사람이나 다른 가족, 친구의 사실은 넣지 않는다.
 - region: 사는 곳을 말한 그대로 ("대구 수성구")
 - age: {"low": 작은 나이, "high": 큰 나이}. 52살은 52와 52, 50대는 50과 59
-- income: 기준 중위소득 1(50% 이하) 2(51~75%) 3(76~100%) 4(101~200%) 5(200% 초과). 비율을 직접 말했을 때만
+- household: 함께 사는 사람이 target까지 넣어 모두 몇 명인지. "엄마랑 둘이 살아요"는 2, "저랑 남편, 아이 하나"는 3. 몇 명인지 말하지 않았으면 null
+- earnings: 그 집에서 버는 돈. {"amounts": 만원 단위로 적은 금액들, "per": "month" 또는 "year"}. "월 250 벌어요"는 [250]과 month, "저 200, 남편 300 벌어요"는 [200, 300]과 month, "연봉 3600"은 [3600]과 year, "연금 80만원씩 나와요"는 [80]과 month. 버는 돈이 전혀 없다고 말하면 [0]. 더하거나 나누지 않고 말한 금액을 그대로 적는다. 월세, 병원비, 빚, 대출, 저축, 물건값처럼 버는 돈이 아닌 금액은 넣지 않는다
+- income: 기준 중위소득 1(50% 이하) 2(51~75%) 3(76~100%) 4(101~200%) 5(200% 초과). "중위소득 80%"처럼 비율을 직접 말했을 때만. 금액으로 짐작하지 않는다
 - job_seeking: 일자리를 찾는 중, 취업 준비 중, 실직해서 구직 중
 - employee: 직장인, 회사에 다님
 - college: 대학생, 대학교에 다님
@@ -54,7 +56,8 @@ PROMPT = """너는 복지 혜택 챗봇에서 사용자의 말을 조건으로 �
 # 봇이 물은 것을 AI에게 알려 줄 때 쓰는 말
 ASKED = {"topic": "어떤 도움을 찾는지", "region": "사는 곳 (region)", "age": "나이 (age)", "birth": "임신 중인지(pregnant), 출산했는지(newborn)",
          "work": "하는 일 (job_seeking, employee, college, pre_founder, business)", "single_household": "혼자 사는지 (single_household)",
-         "no_house": "무주택인지 (no_house)", "many_children": "다자녀 가정인지 (many_children)"}
+         "no_house": "무주택인지 (no_house)", "many_children": "다자녀 가정인지 (many_children)",
+         "household": "본인까지 함께 사는 사람이 몇 명인지 (household)", "earnings": "가족 모두 합쳐 한 달에 얼마를 버는지, 만원 단위 (earnings)"}
 
 
 def _object(properties: dict) -> dict:
@@ -66,7 +69,9 @@ def _fact(value: dict) -> dict:
 
 
 _NUMBER = {"type": "integer"}
-FACTS = {"region": {"type": "string"}, "age": _object({"low": _NUMBER, "high": _NUMBER}), "income": _NUMBER,
+FACTS = {"region": {"type": "string"}, "age": _object({"low": _NUMBER, "high": _NUMBER}),
+         "income": _NUMBER, "household": _NUMBER,      # 금액을 비율보다 뒤에 두어, 한 말에 둘 다 있으면 계산한 것이 이긴다
+         "earnings": _object({"amounts": {"type": "array", "items": _NUMBER}, "per": {"type": "string", "enum": ["month", "year"]}}),
          **{name: {"type": "boolean"} for name in conditions.STATUS}}
 # 찾는 것을 따로 말하지 않아도 상황 자체가 찾는 것인 경우
 SITUATION_TOPICS = {"job_seeking": "취업", "pregnant": "임신", "newborn": "출산", "pre_founder": "창업"}
@@ -106,16 +111,32 @@ def resolve_region(index, text: str, state: dict) -> list[str] | None:
     return [sido.pop(), ""] if len(sido) == 1 and not places else None
 
 
+def _monthly(value) -> int | None:
+    """말한 금액들을 더해 한 달 소득(만원)으로 바꾼다. 셈은 AI에게 맡기지 않는다."""
+    amounts, per = (value.get("amounts"), value.get("per")) if isinstance(value, dict) else (None, None)
+    if not isinstance(amounts, list) or not amounts or per not in ("month", "year") or not all(type(a) is int and a >= 0 for a in amounts):
+        return None
+    return round(sum(amounts) / (12 if per == "year" else 1))
+
+
 def _with_fact(index, state: dict, name: str, value) -> dict | None:
     """조건 하나를 더한 상태. 쓸 수 없는 값이면 None."""
     if name == "region":
         value = resolve_region(index, value, state) if isinstance(value, str) else None
     if name == "age" and isinstance(value, dict):
         value = [value.get("low"), value.get("high")]
-    if name in ("region", "age", "income"):
+    if name == "earnings":
+        value = _monthly(value)
+    if name in ("region", "age", "household", "earnings", "income"):
+        if name == "household" and value != state["household"]:      # 옛 가족 수로 고른 구간과 "혼자 산다"는 말은 버린다
+            state = without(without(state, "household"), "single_household")
+        if name == "income":
+            state = {**state, "earnings": None}
         new = conditions.clean_state({**state, name: value})
         return new if new[name] is not None else None
     if name in conditions.STATUS and isinstance(value, bool):
+        if name == "single_household" and state["household"] and (state["household"] == 1) != value:
+            state = without(state, "household")
         return {**state, "status": {**state["status"], name: value}}
     return None
 
@@ -127,8 +148,13 @@ def _change_target(state: dict, target: str) -> dict:
 
 
 def without(state: dict, name: str) -> dict:
-    if name in ("region", "age", "income"):
+    """조건 하나를 지운 상태. 화면의 chat.js 에도 같은 규칙이 있다."""
+    if name in ("region", "age"):
         return {**state, name: None}
+    if name in ("earnings", "income"):
+        return {**state, "earnings": None, "income": None, "percent": None}
+    if name == "household":                      # 금액 없이 고른 구간은 가족 수에 맞춘 것이라 함께 지운다. 금액은 남겨 다시 계산한다
+        return conditions.clean_state({**state, "household": None, "income": None})
     return {**state, "status": {k: v for k, v in state["status"].items() if k != name}}
 
 
@@ -138,7 +164,7 @@ def _list(value) -> list:
 
 def parse(index, message: str, state: dict, asked: str | None, chat, shown: bool = False) -> Update:
     """AI로 읽는다. chat은 (messages, max_tokens=..., schema=...) → (글, 토큰, 모델). AI를 못 쓰면 LLMUnavailable이 그대로 나간다."""
-    known = {k: state[k] for k in ("target", "region", "age", "income", "status", "topic")}
+    known = {k: state[k] for k in ("target", "region", "age", "household", "earnings", "income", "status", "topic")}
     context = (f"[지금까지 아는 조건] {json.dumps(known, ensure_ascii=False)}\n[직전 질문] {ASKED.get(asked, '없음')}\n"
                f"[화면의 혜택] {'있음' if shown else '없음'}")
     text, tokens, _ = chat([{"role": "system", "content": PROMPT + "\n\n" + context}, {"role": "user", "content": message}],

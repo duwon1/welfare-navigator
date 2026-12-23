@@ -58,8 +58,10 @@ def situation(state: dict, message: str, total: int) -> str:
              "사는 곳: " + (" ".join(state["region"]).strip() if state["region"] else "모름")]
     if state["age"]:
         known.append("나이: " + "~".join(map(str, dict.fromkeys(state["age"]))) + "세")
+    if state["household"]:
+        known.append(f"가족 {state['household']}명")
     if state["income"]:
-        known.append(f"소득: 기준 중위소득 {INCOME[state['income'] - 1]}")
+        known.append(f"소득: 기준 중위소득 {INCOME[state['income'] - 1]}" + ("" if state["percent"] is None else f" (약 {state['percent']}%)"))
     known += [conditions.FIELD_LABELS[name] + ("" if yes else " 아님") for name, yes in state["status"].items()]
     said = " / ".join(dict.fromkeys(filter(None, [state["need"], message])))      # 버튼을 눌러도 처음에 한 말을 함께 보낸다
     lines = [f"[사용자의 말] {said}"] if said else []
