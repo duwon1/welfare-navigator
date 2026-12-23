@@ -8,7 +8,7 @@ const INCOME = ['50% 이하', '51~75%', '76~100%', '101~200%', '200% 초과'];
 const ERROR_TEXT = '문제가 생겼어요. 잠시 후 다시 시도해 주세요.';
 const TOO_MANY_TEXT = '요청이 너무 많아요. 잠시 후 다시 시도해 주세요.';
 
-let state = { ...EMPTY }, asked = null, shown = [], busy = false;
+let state = { ...EMPTY }, asked = null, shown = [], busy = false, cancel = null;
 
 /* ---------- 작은 도구 ---------- */
 function el(tag, cls, text) {
@@ -76,12 +76,17 @@ $('target').addEventListener('change', e => {
   const target = e.target.value;
   ask({ state: { ...EMPTY, target, region: state.region, topic: state.topic, terms: state.terms, names: state.names } }, `${CONFIG.targets[target]}의 혜택 찾기`);
 });
+/* 닫힌 선택 칸에서 화살표를 누르면 윈도는 바로 다음 것을 고른다. 고르기도 전에 찾지 않게 목록부터 연다 */
+$('target').addEventListener('keydown', e => {
+  if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !e.altKey && e.target.showPicker) { e.preventDefault(); e.target.showPicker(); }
+});
 $('restart').addEventListener('click', () => {
-  if (busy) return;
+  if (cancel) cancel.abort();                               // 답을 기다리던 중이면 그만둔다
   state = { ...EMPTY }; asked = null; shown = [];
   started = false; current = null;
   messagesEl.replaceChildren(); resultsEl.replaceChildren();
-  drawBar(); hello(); place(); input.focus();
+  drawBar(); hello(); place();
+  if (matchMedia('(hover: hover)').matches) input.focus();      // 휴대폰에서는 자판이 처음 화면을 가리지 않게 둔다
 });
 
 /* ---------- 혜택 카드 ---------- */
@@ -132,7 +137,7 @@ function makeCard(src) {
 }
 
 /* ---------- 찾은 혜택: 넓은 화면은 오른쪽에 지금 것만, 좁은 화면은 대화 안에 ---------- */
-const wide = matchMedia('(min-width: 1000px)');
+const wide = matchMedia('(min-width: 62.5em)');
 let current = null;        // { node: 지금 결과, home: 이 결과가 나온 대화 }
 let started = false;       // 말하거나 누른 적이 있는가
 function place() {
@@ -178,6 +183,7 @@ function addRelated(found, data) {
   const more = button('more', '', async () => {
     if (busy) return;
     const next = await request({ state: base, offset, exclude });
+    if (next.mode === 'cancelled') return;
     if (next.mode === 'unavailable') { addFailure(next); toBottom(); return; }
     const picks = picksOf(data).map(h => h.id);             // 고른 혜택은 늘 남겨, 더 본 뒤에도 물어볼 수 있게 한다
     shown = [...picks, ...[...shown, ...next.others.map(h => h.id)].filter(id => !picks.includes(id)).slice(picks.length - 12)];
@@ -203,7 +209,7 @@ function addMessage(role, text) {
   messagesEl.append(wrap);
   return wrap;
 }
-const toBottom = () => { messagesEl.scrollTop = messagesEl.scrollHeight; };
+const toBottom = () => messagesEl.lastElementChild?.scrollIntoView({ block: 'end' });      // 휴대폰을 눕히면 대화 칸이 아니라 화면 전체가 움직인다
 const hello = () => addMessage('bot', '안녕하세요! 복지 혜택을 함께 찾아 드릴게요.\n예) 부천 사는 28살인데 월세가 부담돼요\n가족 수와 한 달 소득을 말씀하시면 소득 기준도 함께 봐 드려요.');
 
 /* 이유는 작게, 질문은 크게: "나이에 따라 달라져요. 나이가 어떻게 되세요?" */
@@ -250,9 +256,11 @@ async function request(body) {
   const loading = el('div', 'msg bot typing');
   loading.append(el('i'), el('i'), el('i'), el('span', '', '찾는 중이에요'));
   messagesEl.append(loading);
-  toBottom();
+  if (body.offset === undefined) toBottom();              // 더 보기는 누른 자리에 이어진다
+  const stop = cancel = new AbortController();
   try {
     const res = await fetch('/api/chat', {
+      signal: stop.signal,
       method: 'POST', body: JSON.stringify(body),
       headers: { 'Content-Type': 'application/json' },
     });
@@ -264,9 +272,11 @@ async function request(body) {
     if (statusEl) statusEl.textContent = statusEl.dataset.label + data.total_tokens;
     return { retry: true, ...data };
   } catch (e) {
+    if (stop.signal.aborted) return { mode: 'cancelled' };
     return { mode: 'unavailable', answer: ERROR_TEXT, retry: true };
   } finally {
     loading.remove();
+    if (cancel === stop) cancel = null;
     busy = sendBtn.disabled = false; document.body.classList.remove('busy');
   }
 }
@@ -279,6 +289,7 @@ async function ask(body, say, mine) {
   mine = mine || addMessage('user', say);
   place();
   const data = await request(body.message ? { message: body.message, state, asked, shown } : body);
+  if (data.mode === 'cancelled') return;
   if (data.mode === 'unavailable') {                     // 조건과 버튼은 그대로 두고, 적은 말은 돌려준다
     if (body.message && !input.value) input.value = body.message;
     addFailure(data, () => { if (input.value === body.message) input.value = ''; ask(body, say, mine); });
@@ -295,7 +306,7 @@ async function ask(body, say, mine) {
   drawBar();
   const answer = showAnswer(data, changed);
   mine.scrollIntoView({ block: 'start' });
-  if (body.message && matchMedia('(hover: hover)').matches) input.focus();      // 휴대폰에서는 자판이 결과를 가리지 않게 둔다
+  if (body.message && matchMedia('(hover: hover)').matches) input.focus({ preventScroll: true });      // 휴대폰에서는 자판이 결과를 가리지 않게 둔다
   else if (document.activeElement === document.body) {     // 누른 버튼이 사라졌다. 새 답에서 이어서 읽고 누르게 한다
     const next = answer.querySelector('.askbox') || answer;
     next.tabIndex = -1;
@@ -313,3 +324,4 @@ $('form').addEventListener('submit', e => {
 document.querySelectorAll('#examples .tile').forEach(b => b.addEventListener('click', () => { const text = b.querySelector('.say').textContent; ask({ message: text }, text); }));
 drawBar();
 hello();
+addEventListener('pageshow', () => drawBar());      // 뒤로 가기로 돌아오면 브라우저가 선택 칸을 옛 값으로 되돌린다
