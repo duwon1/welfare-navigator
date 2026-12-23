@@ -140,13 +140,19 @@ class GovIndex:
 BOKJIRO_PATH = Path(__file__).parent / "data" / "bokjiro_services.json"
 
 
+def plain_name(name: str) -> str:
+    """'장수수당 지급'과 '장수수당', '생계급여(맞춤형 급여)'와 '생계급여'는 같은 혜택이다. 빈칸과 기호를 없앤 이름을 받는다."""
+    name = name.replace("맞춤형급여", "")
+    return re.sub(r"(지원사업|지원|사업|지급)$", "", name) or name
+
+
 def _key(it: dict) -> str:
     return re.sub(r"\s+", "", it["name"]) + "|" + re.sub(r"\s+", "", it["org"])
 
 
 def _loose_key(it: dict) -> str:
-    """정부24와 복지로에 조금 다르게 적힌 같은 혜택을 찾는 열쇠. '사업'으로 끝나는 말과 중앙부처의 과 이름은 무시한다."""
-    name = re.sub(r"사업$", "", re.sub(r"[\s()·ㆍ,-]", "", it["name"]))
+    """정부24와 복지로에 조금 다르게 적힌 같은 혜택을 찾는 열쇠. 이름의 끝말과 중앙부처의 과 이름은 무시한다."""
+    name = plain_name(re.sub(r"[\s()·ㆍ,-]", "", it["name"]))
     org = it["org"].split()[0] if it["org_type"] == "중앙행정기관" and it["org"] else it["org"].replace(" ", "")
     return f"{name}|{org}"
 

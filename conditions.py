@@ -47,6 +47,7 @@ INCOME_CODES = ["JA0201", "JA0202", "JA0203", "JA0204", "JA0205"]
 QUESTION_FIELDS = {"topic", "region", "age", "work", "birth", "single_household", "no_house", "many_children", "household", "earnings"}
 MAX_HOUSEHOLD, MAX_EARNINGS, MAX_PERCENT = 20, 100_000, 1000      # 명, 한 달에 만원, 기준 중위소득의 %
 MAX_TOPIC, MAX_TERMS, MAX_NAMES, MAX_WORD, MAX_NEED = 100, 3, 5, 20, 300
+_CHILD_RE = re.compile(r"양육|어린이집|유치원|아이\s*돌봄|기저귀|분유|아동수당|부모급여")
 _BIRTH_RE = re.compile(r"임신|임산부|출산|출생|태어|신생아|육아|보육|영아|아기|산모|난임")
 
 
@@ -115,8 +116,13 @@ def contradicts(before: dict, after: dict) -> bool:
                 or any(statuses(after).get(name) != yes for name, yes in statuses(before).items()))
 
 
+def about_child(state: dict) -> bool:
+    """아이를 낳거나 키우는 이야기인가? 부모와 아이의 혜택이 섞이므로 이때는 나이로 빼지 않는다."""
+    return about_birth(state) or bool(_CHILD_RE.search(" ".join([state["topic"], *state["terms"]])))
+
+
 def about_birth(state: dict) -> bool:
-    """임신·출산·육아 이야기인가? 부모와 아기의 혜택이 섞이므로 이때는 나이로 빼지 않는다."""
+    """임신이나 출산 이야기인가? 임신 중인지, 출산했는지 물어볼 만하다."""
     return (state["status"].get("pregnant") is True or state["status"].get("newborn") is True
             or bool(_BIRTH_RE.search(" ".join([state["topic"], *state["terms"]]))))
 
@@ -132,7 +138,7 @@ def judge_age(item: dict, state: dict) -> str:
     if low <= mine_low and mine_high <= high:
         return "match"
     if mine_high < low or high < mine_low:
-        return "unknown" if about_birth(state) else "mismatch"
+        return "unknown" if about_child(state) else "mismatch"
     return "unknown"
 
 

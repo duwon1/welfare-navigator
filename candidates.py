@@ -15,7 +15,7 @@ from pathlib import Path
 
 import conditions
 import matcher
-from gov import _grams
+from gov import _grams, plain_name
 from matcher import Hit
 
 DEEP, LIMIT = 5, 1700                    # 앞의 몇 개를 자세히 보낼지, 목록 전체의 글자 수
@@ -41,14 +41,19 @@ def _squash(text: str) -> str:
 
 
 def _program(name: str) -> str:
-    """같은 제도인지 견줄 이름. 정부24의 '생계급여'가 복지로에는 '생계급여(맞춤형 급여)'로 실려 있다"""
-    return _squash(name).replace("맞춤형급여", "")
+    """같은 제도인지 견줄 이름. 정부24의 '농식품바우처 지원'이 복지로에는 '농식품바우처'로 실려 있다"""
+    return plain_name(_squash(name))
 
 
 TABLE = [[side.split() for side in line.lower().split("|")]
          for line in (Path(__file__).resolve().parent / "policy_words.txt").read_text(encoding="utf-8").splitlines()
          if "|" in line and not line.startswith("#")]
 EVERYDAY = {w for everyday, _ in TABLE for w in everyday}
+
+
+def _words_in(texts: list[str]) -> set[str]:
+    """말마다 따로 찾는다. 이어 붙이면 '주거급여'와 '행복주택' 사이에서 '여행'이 생긴다"""
+    return set().union(*(_everyday_words(_squash(text)) for text in texts))
 
 
 def _everyday_words(said: str) -> set[str]:
@@ -65,6 +70,18 @@ class _Prepared:
         self.texts = [_squash(it["summary"] + it["benefit"] + it["target"]) for it in index.items]
         self.regional = [conditions.is_regional(it) for it in index.items]
         self.national = sorted((i for i, r in enumerate(self.regional) if not r), key=lambda i: -index.items[i]["views"])
+        # 괄호만 다른 이름은 같은 부처의 것이 딱 둘일 때만 같은 제도로 본다. '의료급여 (요양비)'와 '의료급여 (대지급금)'은 다른 제도다
+        office = lambda i: index.items[i]["org"].split(" ")[0]
+        variants: dict[str, set[str]] = {}
+        for i in self.national:
+            variants.setdefault(_program(re.sub(r"\(.*?\)", "", index.items[i]["name"])), set()).add(self.programs[i])
+        for i in self.national:
+            base = _program(re.sub(r"\(.*?\)", "", index.items[i]["name"]))
+            if len(variants[base]) == 2 and base in variants[base] and len({office(j) for j in self.national if self.programs[j] in variants[base]}) == 1:
+                self.programs[i] = base
+        self.best: dict[str, int] = {}               # 같은 제도 가운데 보일 것. 신청 기한과 대상이 적힌 정부24 쪽을 먼저 쓴다
+        for i in sorted(self.national, key=lambda i: (index.items[i].get("source") == "복지로", -index.items[i]["views"])):
+            self.best.setdefault(self.programs[i], i)
 
 
 _prepare = lru_cache(maxsize=1)(_Prepared)
@@ -93,7 +110,7 @@ def _by_table(index, state: dict, usable: dict) -> list[int]:
     """일상말이 걸린 줄의 정책말이 든 혜택. 드문 낱말일수록 점수가 크다"""
     ready, words = _prepare(index), {}
     for texts, trust in (([state["topic"]], SAID), (state["terms"] + state["names"], GUESSED)):
-        said = _everyday_words(_squash(" ".join(texts)))
+        said = _words_in(texts)
         for everyday, policy in TABLE:
             if said.intersection(everyday):
                 words.update({w: max(trust, words.get(w, 0)) for w in policy})
@@ -166,16 +183,20 @@ def build(index, ranked: list[Hit], state: dict) -> list[Hit]:
         for rank, i in enumerate(found):
             merged[i] += weight / (RANK_SMOOTH + rank)
     wanted = set(map(_program, SAFETY_NET))
-    safety = {ready.programs[i]: i for i in reversed(ready.national) if ready.programs[i] in wanted and i in usable}      # 이름이 같으면 많이 찾는 것
+    safety = {name: ready.best[name] for name in wanted if ready.best.get(name) in usable}
     chosen, national = [], set()
     size = sum(len(_row(10, index.items[i], False)) for i in safety.values())      # 안전망의 자리를 먼저 비워 둔다
     for i in sorted(merged, key=lambda i: (-merged[i], i)):
-        if not ready.regional[i] and ready.programs[i] in national:      # 정부24와 복지로에 따로 실린 같은 제도는 앞의 것만 보인다
-            continue
+        score = merged[i]
+        if not ready.regional[i]:
+            program = ready.programs[i]
+            if program in national:                      # 정부24와 복지로에 따로 실린 같은 제도는 하나만 보인다
+                continue
+            i = ready.best[program] if ready.best[program] in usable else i
         size += len(_row(10, index.items[i], len(chosen) < DEEP))
         if size > LIMIT:
             break
         if not ready.regional[i]:
             national.add(ready.programs[i])
-        chosen.append(Hit(i, merged[i], usable[i]))
+        chosen.append(Hit(i, score, usable[i]))
     return chosen + [Hit(i, 0.0, usable[i]) for name, i in safety.items() if name not in national]

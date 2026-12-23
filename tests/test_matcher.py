@@ -120,6 +120,13 @@ class DuplicateTests(unittest.TestCase):
         self.assertEqual(self.load([item("청년월세 지원", org="국토교통부")],
                                    [item("청년월세 지원사업", org="국토교통부 청년주거정책과")]), ["청년월세 지원"])
 
+    def test_same_benefit_with_another_ending_is_kept_once(self):
+        for gov24, bokjiro in (("장수수당", "장수수당 지급"), ("출산지원금 지원", "출산지원금 지급"), ("생계급여", "생계급여(맞춤형 급여)"), ("밑반찬 배달 지원", "밑반찬 배달사업")):
+            with self.subTest(bokjiro=bokjiro):
+                self.assertEqual(self.load([local(gov24, "경기도 화성시")], [local(bokjiro, "경기도 화성시")]), [gov24])
+        self.assertEqual(self.load([local("장수수당", "경기도 화성시")], [local("장수수당 지급", "경기도 수원시")]), ["장수수당", "장수수당 지급"])      # 다른 지역이면 다른 혜택이다
+        self.assertEqual(self.load([item("의료급여 (요양비)", org="보건복지부")], [item("의료급여 (장애인보조기기)", org="보건복지부 기초의료보장과")]), ["의료급여 (요양비)", "의료급여 (장애인보조기기)"])
+
     def test_different_benefits_are_kept(self):
         kept = self.load([item("조손가정 학습 지원"), item("조손가정 학습지원사업", age=(0, 12)), local("월세 지원", "경기도 부천시")],
                          [local("월세 지원", "경기도 성남시")])

@@ -88,6 +88,17 @@ class FamilyTests(unittest.TestCase):
                 self.assertEqual(conditions.household_size(state(**values)), expected)
 
 
+class ChildTests(unittest.TestCase):
+    def test_parents_age_does_not_hide_benefits_for_the_child(self):
+        for topic in ("양육비", "아이 돌봄", "어린이집", "유치원비", "기저귀 값", "분유", "아동수당", "부모급여", "출산"):
+            with self.subTest(topic=topic):
+                self.assertEqual(conditions.judge(item(age=[0, 7]), state(topic=topic, age=[35, 35])), {"age": "unknown"})
+        self.assertEqual(conditions.judge(item(age=[0, 7]), state(topic="월세", age=[35, 35])), {"age": "mismatch"})
+
+    def test_asking_about_pregnancy_needs_a_birth_topic(self):
+        self.assertEqual([conditions.about_birth(state(topic=t)) for t in ("임신 검진", "유치원비", "아동수당")], [True, False, False])
+
+
 class RegionTests(unittest.TestCase):
     def test_regions(self):
         bucheon, sungdong = ("경기도 부천시", "시군구"), ("서울특별시 성동구", "시군구")

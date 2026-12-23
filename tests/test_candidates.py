@@ -96,6 +96,29 @@ class CandidateTests(unittest.TestCase):
         got = build(topic="생계급여")
         self.assertEqual(len({"living", "living2"} & set(got)), 1)
 
+    def test_one_program_run_by_two_offices_is_listed_once_with_the_detailed_one(self):
+        """복지로에는 신청 기한과 대상이 없어, 정부24 쪽을 보여야 끝났는지 알 수 있다"""
+        items = [item("card2", "통합문화이용권", "문화생활 카드", source="복지로", org="문화체육관광부 문화정책과", views=900), item("card", "통합문화이용권(문화누리카드)", "문화생활 카드", org="문화체육관광부"),
+                 item("food2", "농식품바우처", "먹거리 카드", source="복지로", org="농림축산식품부 식생활과", views=900), item("food", "농식품바우처 지원", "먹거리 카드", org="한국농수산식품유통공사"),
+                 item("care1", "의료급여 (요양비)", "의료비 카드"), item("care2", "의료급여 (대지급금)", "의료비 카드"), item("care3", "의료급여", "의료비 카드"),
+                 item("job1", "일자리창출사업", "일자리 카드", org="고용노동부 과"), item("job2", "일자리창출(굿잡보증)", "일자리 카드", org="기술보증기금")]
+        index = gov.GovIndex(items)
+        state = conditions.clean_state({"topic": "카드"})
+        got = [items[h.idx]["id"] for h in candidates.build(index, matcher.rank(index, state), state)]
+        self.assertEqual(sorted(got), ["card", "care1", "care2", "care3", "food", "job1", "job2"])
+
+    def test_words_of_two_names_are_not_read_together(self):
+        """["주거급여", "행복주택"]을 붙이면 '여행'이 되고, ["배우자 출산휴가", "출산전후휴가"]를 붙이면 '가출'이 된다"""
+        for names, trap in ((["주거급여", "행복주택"], "여행"), (["배우자 출산휴가", "출산전후휴가 급여"], "가출")):
+            with self.subTest(names=names):
+                self.assertNotIn(trap, candidates._words_in(names))
+        self.assertIn("여행", candidates._words_in(["국내 여행"]))
+
+    def test_short_words_inside_these_words_are_not_read(self):
+        for said, trap in (("산모 신생아 건강관리비", "관리비"), ("치매국가책임제", "책"), ("어린이 사고 보험", "이사"), ("영어 학원비", "어학"), ("화장품", "화장"), ("전세계", "전세"), ("산책", "책"), ("사교육비", "교육비")):
+            with self.subTest(said=said):
+                self.assertNotIn(trap, candidates._words_in([said]))
+
     def test_benefits_that_do_not_fit_stay_out(self):
         got = build()
         self.assertNotIn("busan", got)            # 다른 지역
