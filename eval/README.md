@@ -11,6 +11,7 @@
 | `scenarios4.json` | 새 대화 상황 20개. AI에게 보일 후보를 넓히기 전과 뒤를 비교하는 최종 문제 | 챗봇과 지난 결과를 모르는 AI가 자료를 보지 않고 28개를 썼다. 다른 AI가 맞는 혜택이 자료에 있는지만 확인해, 없는 것을 빼고 앞에서부터 20개를 평가 전에 확정했다. 그래서 지난 문제보다 정답이 나오기 쉽고, 점수를 지난 시험과 바로 비교할 수 없다. 정답은 평가 뒤에 같은 방법으로 판정했다. 66개 중 3개는 끝까지 의견이 갈려 정답에 넣지 않았다 |
 | `results/wide.json` | `scenarios4.json`을 푼 결과 원본. `python eval/score.py eval/results/wide.json eval/scenarios4.json`으로 채점한다 | |
 | `results/wide-votes.json` | 위 결과에 나온 혜택 66개의 판정 기록. 차례(1~2차)마다 네 AI의 답 | |
+| `scenarios5.json` | 새 대화 상황 60개. 20개로는 한두 개 차이가 우연일 수 있어 늘렸다. 고른 혜택을 읽고 확인하기 전(`22168e0`)과 뒤를 비교한다 | 챗봇과 지난 결과를 모르는 AI 셋이 분야를 나눠 자료를 보지 않고 78개를 썼다. 다른 AI 셋이 맞는 혜택이 자료에 있는지 확인해 없는 9개를 빼고, 분야마다 앞에서부터 20개씩 평가 전에 확정했다 |
 | `results/direct.json` | `scenarios3.json`과 `extraction.json`을 푼 결과 원본. `python eval/score.py eval/results/direct.json`으로 채점한다 | |
 | `results/direct-practice.json` | 고친 뒤 `scenarios2.json`으로 연습한 결과 | |
 | `results/direct-votes.json` | 위 두 결과에 나온 혜택의 판정 기록 | |

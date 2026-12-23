@@ -2,9 +2,9 @@
 
 실행: python eval/run_eval.py <고치기 전 버전 폴더> [talk|extraction]     (무료 한도 때문에 나눠서 돌릴 수 있다)
       python eval/run_eval.py --dev           (고칠 때 쓰는 연습용 문장 dev.json 만)
-      python eval/run_eval.py --practice      (고칠 때 쓰는 연습용 상황 scenarios2.json 만)
+      python eval/run_eval.py --practice      (고칠 때 쓰는 연습용 상황 scenarios4.json 만)
 (필요: GEMINI_API_KEY, data/ 의 혜택 자료)
-고치기 전 버전은 커밋 e7a7e4f 를 꺼낸 폴더이고, 같은 혜택 자료를 data/ 에 넣어 둔다. results/picking.json 과 results/direct.json 은 그때의 평가 코드로 만들었다.
+고치기 전 버전은 커밋 22168e0 을 꺼낸 폴더이고, 같은 혜택 자료를 data/ 에 넣어 둔다. results/ 의 앞선 결과는 그때의 평가 코드로 만들었다.
 """
 import json
 import os
@@ -25,7 +25,7 @@ import llm  # noqa: E402
 import questions  # noqa: E402
 import understand  # noqa: E402
 
-EXAM = "scenarios4.json"               # 최종 문제. 결과를 보고 고치면 다음에는 새 문제를 쓴다
+EXAM = "scenarios5.json"               # 최종 문제. 결과를 보고 고치면 다음에는 새 문제를 쓴다
 FIELDS = ("target", "region", "age", "status", "income")
 WORK = ("job_seeking", "employee", "college", "pre_founder", "business")
 WAITS = (15, 30, 60, 60, 60)          # 무료 한도는 1분 단위라 기다렸다가 다시 부른다
@@ -143,9 +143,11 @@ print(json.dumps({"shown": {r["id"]: r["last"]["hits"] for r in rows}, "retries"
 """
 
 
-def run_version(code: str, folder: str) -> dict:
+def run_version(code: str, folder: str, cases: list[dict]) -> dict:
     """다른 버전을 따로 띄워 마지막 줄의 JSON을 받는다. 실패하면 이유를 보여 주고 빈 결과를 돌려준다 (다른 버전의 결과는 남긴다)."""
-    done = subprocess.run([sys.executable, "-c", code, folder, str(HERE / EXAM)], capture_output=True, text=True,
+    exam = HERE / "part.json"
+    exam.write_text(json.dumps(cases, ensure_ascii=False), encoding="utf-8")
+    done = subprocess.run([sys.executable, "-c", code, folder, str(exam)], capture_output=True, text=True,
                           encoding="utf-8", cwd=folder, env={**os.environ, "PYTHONIOENCODING": "utf-8"})
     print(*[line for line in done.stdout.splitlines()[:-1]], done.stderr[-2000:], sep="\n")
     return {} if done.returncode else json.loads(done.stdout.strip().splitlines()[-1])
@@ -171,16 +173,26 @@ def main() -> None:
     practice, part = sys.argv[1] == "--practice", sys.argv[2] if len(sys.argv) > 2 else ""
     results = {"data_date": chatbot._gov.collected_at[:10]}
     if part != "extraction":
-        rows = results["talks"] = as_far_as_possible(run_new, load("scenarios2.json" if practice else EXAM))
-        results["new"] = {r["id"]: r["last"]["hits"] for r in rows}
-        results["seconds"] = {k: {"count": len(v), "median": round(statistics.median(v), 2), "max": round(max(v), 2)} for k, v in seconds.items() if v}
-        results["retries"] = {"new": retries}
-        save(results)
+        cases = load("scenarios4.json" if practice else EXAM)
+        results |= {"talks": [], "new": {}, "current": {}, "retries": {"new": 0, "current": 0}}
+        parts = max(1, len(cases) // 20)                 # 20개쯤씩 두 버전을 번갈아 푼다. 한도가 중간에 끝나도 끝난 묶음은 비교할 수 있다
+        for part_cases in (cases[n::parts] for n in range(parts)):
+            rows = as_far_as_possible(run_new, part_cases)
+            results["talks"] += rows
+            results["new"] |= {r["id"]: r["last"]["hits"] for r in rows}
+            results["seconds"] = {k: {"count": len(v), "median": round(statistics.median(v), 2), "max": round(max(v), 2)} for k, v in seconds.items() if v}
+            results["retries"]["new"] = retries
+            save(results)
+            if practice:
+                continue
+            current = run_version(CURRENT, sys.argv[1], part_cases)
+            results["current"] |= current.get("shown", {})
+            results["retries"]["current"] += current.get("retries", 0)
+            save(results)
+            if len(rows) < len(part_cases):
+                break
         if practice:
             return
-        current = run_version(CURRENT, sys.argv[1])
-        results["current"], results["retries"]["current"] = current.get("shown", {}), current.get("retries")
-        save(results)
     if part != "talk":
         results["extraction"] = as_far_as_possible(read_message, load("extraction.json"))
     save(results)
