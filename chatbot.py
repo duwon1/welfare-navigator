@@ -30,6 +30,7 @@ TRY_LATER = "지금은 AI를 쓸 수 없어요. 잠시 후 다시 시도해 주�
 USED_UP = "오늘 쓸 수 있는 AI 횟수를 다 썼어요. 내일 다시 찾아 주세요."
 SAY_AGAIN = "제가 잘 알아듣지 못했어요. 다시 한번 말씀해 주시겠어요?"
 SEE_CARD = "정확한 내용은 카드의 '자세히 보기'나 문의처에서 확인해 주세요."
+SEE_MORE = "지금 조건으로는 앞에서 보여 드린 혜택이 가장 가까워요. ‘더 보기’를 누르면 관련 혜택을 더 볼 수 있고, 상황을 더 알려 주시면 다시 골라 드릴게요."
 KEEP_GOING = "네, 더 찾고 싶은 혜택이 있으면 편하게 말씀해 주세요."
 # 혜택 설명("20만원을 받을 수 있습니다")은 두고, 이 사용자의 자격을 단정하는 말만 막는다
 JUDGING_RE = re.compile(r"받으실 수 있(?!는지|을지)|자격이 (됩니다|돼요|되세요|있으)|대상이(세요|십니다)")
@@ -37,6 +38,8 @@ JUDGING_RE = re.compile(r"받으실 수 있(?!는지|을지)|자격이 (됩니�
 ASKS_ABOUT_ME_RE = re.compile(r"받을 수|받나|될까|되나|돼요|되요|대상|자격|해당|가능")
 # 봇이 물은 것에 모른다고 한 말. 가벼운 AI는 복지와 무관한 말로 보기도 한다
 DONT_KNOW_RE = re.compile(r"모르|몰라|글쎄|패스|넘어갈|넘어가 ?줘|건너")
+# "다른 건 없어?" 새로 말한 조건이 없으면 다시 찾아도 같은 혜택이 나온다
+MORE_RE = re.compile(r"(다른|딴)\s*(거|건|것|게|혜택)|더\s*(없|있|보여|알려)|또\s*(없|있)")
 SAYS_YES_RE = re.compile(r"(네|예|그럼요|물론)[\s,.!]")
 QUESTION_TEXT = {
     "topic": "어떤 도움을 찾고 계세요?",
@@ -97,7 +100,7 @@ def _question_text(question, state: dict) -> str:
     return who + QUESTION_TEXT[question.field]
 
 
-def _plain_answer(state: dict, total: int, picked: int, maybe: int, checked: bool, loose: bool, relax: list[dict], asking: str) -> str:
+def _plain_answer(state: dict, total: int, picked: int, maybe: int, checked: bool, loose: bool, relax: list[dict], asking: str, others: int) -> str:
     """고른 혜택이 없을 때와, AI가 쓴 문장을 그대로 쓸 수 없을 때 쓰는 문장."""
     if picked:
         about = f"‘{state['topic']}’ 관련 혜택" if state["topic"] else "조건에 맞는 혜택"
@@ -106,7 +109,7 @@ def _plain_answer(state: dict, total: int, picked: int, maybe: int, checked: boo
         text = "지금은 혜택의 내용까지 확인하지 못했어요. 함께 살펴볼 만한 혜택을 보여 드릴게요."
     elif maybe:
         text = "확실히 맞는 혜택은 찾지 못했어요. 대신 함께 살펴볼 만한 혜택을 보여 드릴게요."
-    elif total:
+    elif others:
         text = "딱 맞는 혜택을 고르지 못했어요. 대신 관련 있을 수 있는 혜택을 보여 드릴게요."
     elif loose or relax:
         text = f"‘{state['topic']}’에 맞는 혜택을 찾지 못했어요."
@@ -139,8 +142,27 @@ def _was_answered(field: str, before: dict, after: dict) -> bool:
         return bool(conditions.household_size(after))      # "혼자요"라고 답하면 가족 수가 아니라 1인가구로 듣는다
     if field == "earnings":
         return after["earnings"] is not None or after["income"] is not None
-    keys = {key for option in questions.OPTIONS[field] for key in option["set"]}
-    return any(before[key] != after[key] for key in keys)
+    options = [option["set"] for option in questions.OPTIONS[field]]
+    if _about_situation(field):
+        old, new = conditions.statuses(before), conditions.statuses(after)
+        return any(old.get(name) != new.get(name) for option in options for name in option["status"])
+    return any(before[key] != after[key] for option in options for key in option)
+
+
+def _about_situation(field: str) -> bool:
+    return "status" in questions.OPTIONS.get(field, [{"set": {}}])[0]["set"]
+
+
+def _taken_back(before: dict, after: dict) -> list[str]:
+    """말로 빼 달라고 한 조건의 질문. 바로 다시 묻지 않는다."""
+    if before["target"] != after["target"]:
+        return []
+    gone = [name for name in ("region", "age") if before[name] and not after[name]]
+    if before["household"] and not conditions.household_size(after):
+        gone.append("household")
+    if before["household"] == after["household"] and (before["earnings"] is not None or before["income"]) and after["earnings"] is None and not after["income"]:
+        gone.append("earnings")
+    return gone
 
 
 def _listen(index, chat, message: str, before: dict, asked: str | None, shown: bool) -> tuple[dict, str, int, list[str]]:
@@ -150,6 +172,8 @@ def _listen(index, chat, message: str, before: dict, asked: str | None, shown: b
     unsure = update.intent == "other" and asked and DONT_KNOW_RE.search(message)
     if update.intent != "search" and not unsure:
         return state, update.intent, update.tokens, []
+    if shown and state == before and MORE_RE.search(message):
+        return before, "more", update.tokens, []
     if state["target"] != before["target"]:
         cleared = before["age"] or before["status"] or before["income"] or before["household"] or before["earnings"] is not None
         notices.append(f"이제 {conditions.TARGETS[state['target']]}의 혜택을 찾아요." + (" 나이와 하는 일 같은 조건은 비웠어요." if cleared else ""))
@@ -161,13 +185,13 @@ def _listen(index, chat, message: str, before: dict, asked: str | None, shown: b
     words, old = (list(dict.fromkeys(s["terms"] + s["names"])) for s in (state, before))
     if words and words != old:
         notices.append(", ".join(f"‘{w}’" for w in words) + " 같은 말로도 찾아봤어요.")
-    money = [(s["household"], s["earnings"]) for s in (before, state)]
-    corrected = asked in ("household", "earnings") and money[0] != money[1]      # 가족 수를 물었는데 금액을 고쳐 말한 것이다. 질문은 아직 남았다
-    corrected = corrected or (asked == "region" and bool(update.place))
-    if asked and not corrected and not _was_answered(asked, before, state):
-        state = conditions.clean_state({**state, "skipped": [*state["skipped"], asked], "asked": 0})    # 답하지 않은 질문은 다시 묻지 않는다
-    elif not asked:
+    if not asked:
         state = {**state, "asked": 0}
+    elif not _was_answered(asked, before, state):
+        # 바뀐 것이 없거나 상황을 묻는 질문에 다른 상황으로 답했으면 다시 묻지 않는다. 다른 것을 말했거나 고쳐 말했으면 질문은 아직 남았다
+        if (state == before and not update.place) or (_about_situation(asked) and before["status"] != state["status"] and before["target"] == state["target"]):
+            state = {**state, "skipped": [*state["skipped"], asked]}
+    state = conditions.clean_state({**state, "skipped": [*state["skipped"], *_taken_back(before, state)]})
     return state, "search", update.tokens, notices
 
 
@@ -213,6 +237,8 @@ def turn(data: dict) -> dict:
                 answer, used = _detail(items, chat, message)
                 return {**result, "answer": answer, "tokens": tokens + used, "mode": "ai"}
 
+            if intent == "more":
+                return {**result, "answer": SEE_MORE}
         searching = bool(state["topic"] or _knows_something(state))
         if intent == "other" and searching:                  # 찾다가 "고마워요"라고 하면 못 찾았다고 하지 않는다
             return {**result, "answer": KEEP_GOING}
@@ -226,7 +252,7 @@ def turn(data: dict) -> dict:
         question = questions.choose(index, state)
         asking = _question_text(question, state) if question else ""
         if question:
-            state = result["state"] = {**state, "asked": state["asked"] + 1}
+            state = result["state"] = {**state, "asked": state["asked"] + (question.field != "topic")}      # 무엇을 찾는지 묻는 것은 세지 않는다
             result["question"] = {"field": question.field, "text": asking, "options": question.options,
                                   "change": question.change, "candidates": question.candidates}
         result["total"], best, maybe, spoken = total, [], [], ""
@@ -247,7 +273,7 @@ def turn(data: dict) -> dict:
     except llm.LLMUnavailable as e:                          # 조건은 그대로 돌려줘서 다시 시도할 수 있게 한다
         return {**result, "state": before, "hits": [], "maybe": [], "others": [], "total": 0, "question": None, "notices": [],
                 "answer": USED_UP if isinstance(e, DailyLimitReached) else TRY_LATER, "mode": "unavailable"}
-    result["answer"] = spoken or _plain_answer(state, total, len(best), len(maybe), result["checked"], result["loose"], result["relax"], asking)
+    result["answer"] = spoken or _plain_answer(state, total, len(best), len(maybe), result["checked"], result["loose"], result["relax"], asking, len(result["others"]))
     if result["mode"] == "ai" and result["checked"]:         # 확인하지 못한 답은 다른 사람에게 다시 주지 않는다
         cache.put(key, result)
     return result

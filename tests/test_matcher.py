@@ -218,6 +218,11 @@ class QuestionTests(unittest.TestCase):
         same = [item(f"월세 지원 {i}") for i in range(20)]
         self.assertIsNone(questions.choose(gov.GovIndex(same + FILLER), state(topic="월세")))
 
+    def test_a_child_is_not_asked_about_pregnancy(self):
+        items = [item(f"출산 지원 {code} {i}", flags=[code]) for code in ("JA0302", "JA0303") for i in range(10)]
+        q = questions.choose(gov.GovIndex(items + FILLER), state(topic="출산", target="child"))
+        self.assertNotEqual(getattr(q, "field", None), "birth")
+
     def test_birth_question_only_when_relevant(self):
         items = [item(f"{word} 지원 {code} {i}", flags=[code]) for word in ("출산", "월세") for code in ("JA0302", "JA0303")
                  for i in range(10)]

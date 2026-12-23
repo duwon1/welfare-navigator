@@ -242,6 +242,47 @@ class TurnTests(TurnBase):
         self.assertNotIn("region", r["state"]["skipped"])
         self.assertIn("‘중구’가 어디인지 찾지 못했어요. ‘서울 중구’처럼 시·도를 함께 말씀해 주세요.", r["notices"])
 
+    def test_a_question_answered_with_another_fact_is_asked_again(self):
+        """"어디에 사세요?"에 "저 45살이에요"라고 하면 나이를 받고, 사는 곳은 남겨 둔다"""
+        before = state(topic="월세", asked=1)
+        for message, heard in (("저 45살이에요", understood(age={"value": {"low": 45, "high": 45}, "quote": "45살"})), ("아 엄마 거 찾아요", understood(target={"value": "parent", "quote": "엄마"})),
+                               ("그것보다 문화생활이 급해요", understood(topic="문화 체육"))):
+            with self.subTest(message=message):
+                r = self.turn({"message": message, "state": before, "asked": "region"}, heard, picked(1))
+                self.assertEqual(r["state"]["skipped"], [])
+        r = self.turn({"message": "글쎄 뭐", "state": before, "asked": "region"}, understood(), picked(1))
+        self.assertEqual((r["state"]["skipped"], r["state"]["asked"]), (["region"], 1 + bool(r["question"])))      # 바뀐 것이 없으면 건너뛴다. 센 수는 그대로 둔다
+
+    def test_another_situation_counts_as_the_answer(self):
+        """"지금 어떤 상황이세요?"에 "아파서 쉬어요"라고 했는데 같은 질문을 또 하지 않는다"""
+        r = self.turn({"message": "몸이 아파서 쉬고 있어요", "state": state(topic="월세", asked=1), "asked": "work"}, understood(ill={"value": True, "quote": "아파서"}), picked(1))
+        self.assertEqual((r["state"]["status"], r["state"]["skipped"]), ({"ill": True}, ["work"]))
+
+    def test_removed_conditions_are_not_asked_right_away(self):
+        known = state(topic="월세", region=["경기도", "부천시"], age=[30, 30], household=2, earnings=250)
+        for name, field in (("region", "region"), ("age", "age"), ("household", "household"), ("earnings", "earnings")):
+            with self.subTest(name=name):
+                r = self.turn({"message": f"{name} 빼 주세요", "state": known}, understood(remove=[name]), picked(1))
+                self.assertIn(field, r["state"]["skipped"])
+                self.assertNotEqual((r["question"] or {}).get("field"), field)
+
+    def test_asking_what_to_find_does_not_use_up_the_questions(self):
+        r = self.turn({"message": "안녕하세요"}, understood(intent="other"))
+        self.assertEqual((r["question"]["field"], r["state"]["asked"]), ("topic", 0))
+
+    def test_asking_for_others_points_to_more_and_keeps_the_question(self):
+        before = state(topic="월세", asked=1)
+        r = self.turn({"message": "다른 건 없어?", "state": before, "asked": "age", "shown": ["y0"]}, understood())
+        self.assertEqual((r["state"], r["question"], r["hits"], self.ai.call_count, r["answer"]), (before, None, [], 1, chatbot.SEE_MORE))
+        r = self.turn({"message": "다른 건 없어? 문화생활도 궁금해", "state": before, "shown": ["y0"]}, understood(topic="문화 체육"), picked(1))
+        self.assertEqual(r["state"]["topic"], "문화 체육")      # 새로 찾는 것이 있으면 찾는다
+
+    def test_nothing_to_show_is_not_announced_as_something(self):
+        with mock.patch.object(chatbot, "_gov", gov.GovIndex([item("y0", "월세 지원")], "2026-12-22")):
+            r = self.turn({"message": "월세가 부담돼요"}, self.MONTHLY, picked(1, scores=[0]))
+        self.assertEqual((r["hits"], r["maybe"], r["others"]), ([], [], []))
+        self.assertNotIn("보여 드릴게요", r["answer"])
+
     def test_unanswered_question_is_not_repeated(self):
         r = self.turn({"message": "집 근처였으면 좋겠어요", "state": state(topic="월세", asked=1), "asked": "age"},
                       understood(), picked(1))

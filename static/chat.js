@@ -34,8 +34,10 @@ const merge = (base, change) => ({ ...base, ...change, status: { ...base.status,
 function without(base, field) {
   const next = { ...base, status: { ...base.status }, asked: 0 };
   if (field in next.status) delete next.status[field]; else next[field] = null;
-  if (['household', 'earnings', 'income'].includes(field)) next.income = next.percent = null;      // 소득 구간은 둘로 계산한 값이다. understand.py 의 without 과 같은 규칙이다
-  if (field === 'income') next.earnings = null;
+  /* understand.py 의 without 과 같은 규칙이다 */
+  if (field === 'earnings' || field === 'income') next.earnings = next.income = next.percent = null;
+  if (['household', 'single_household'].includes(field) && (base.percent === null || base.earnings !== null)) next.income = next.percent = null;      // 가족 수에 맞춘 구간. 말한 비율은 남긴다
+  if (base.status[field] && base.topic === CONFIG.situations[field]) Object.assign(next, { topic: '', terms: [], names: [], need: '' });      // 상황에서 만든 주제
   return next;
 }
 const statuses = s => ({ ...s.status, ...(s.household ? { single_household: s.household === 1 } : {}) });      // 가족 수를 알면 혼자 사는지도 안다
@@ -177,7 +179,8 @@ function addRelated(found, data) {
     if (busy) return;
     const next = await request({ state: base, offset, exclude });
     if (next.mode === 'unavailable') { addFailure(next); toBottom(); return; }
-    shown = [...shown, ...next.others.map(h => h.id)].slice(-12);
+    const picks = picksOf(data).map(h => h.id);             // 고른 혜택은 늘 남겨, 더 본 뒤에도 물어볼 수 있게 한다
+    shown = [...picks, ...[...shown, ...next.others.map(h => h.id)].filter(id => !picks.includes(id)).slice(picks.length - 12)];
     add(next.others)?.querySelector('a.go')?.focus({ preventScroll: true });
   });
   function add(hits) {

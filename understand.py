@@ -156,9 +156,13 @@ def without(state: dict, name: str) -> dict:
         return {**state, name: None}
     if name in ("earnings", "income"):
         return {**state, "earnings": None, "income": None, "percent": None}
-    if name == "household":                      # 금액 없이 고른 구간은 가족 수에 맞춘 것이라 함께 지운다. 금액은 남겨 다시 계산한다
-        return conditions.clean_state({**state, "household": None, "income": None, "percent": None})
-    return {**state, "status": {k: v for k, v in state["status"].items() if k != name}}
+    if state["percent"] is None and name in ("household", "single_household"):      # 금액 버튼으로 고른 구간은 가족 수에 맞춘 것이라 함께 지운다. 말한 금액과 비율은 남긴다
+        state = {**state, "income": None}
+    if name == "household":
+        return conditions.clean_state({**state, "household": None})
+    if state["status"].get(name) and state["topic"] == SITUATION_TOPICS.get(name):      # 상황에서 만든 주제는 그 상황과 함께 지운다
+        state = {**state, "topic": "", "terms": [], "names": [], "need": ""}
+    return conditions.clean_state({**state, "status": {k: v for k, v in state["status"].items() if k != name}})
 
 
 def _list(value) -> list:
@@ -209,6 +213,8 @@ def parse(index, message: str, state: dict, asked: str | None, chat, shown: bool
         new = _with_fact(index, new, "income", heard["income"])
     if conditions.contradicts(state, new):
         new = {**new, "need": ""}
+    if any(new["topic"] == made and state["status"].get(name) and not new["status"].get(name) for name, made in SITUATION_TOPICS.items()):
+        new = {**new, "topic": "", "terms": [], "names": [], "need": ""}      # "임신은 아니에요"라고 고쳤으면 임신 혜택을 찾지 않는다
     topic = reply.get("topic")
     if isinstance(topic, str) and topic.strip(" .") not in ("", "없음"):
         new = {**new, "topic": topic, "terms": _list(reply.get("terms")), "names": _list(reply.get("names")), "need": message}

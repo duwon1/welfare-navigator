@@ -141,6 +141,22 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(self.parse("월 250이고 중위소득 80%래요", dict(both)).state, state(percent=80))
         self.assertEqual(self.parse("월 250이고 중위소득 80%래요", dict(both), state(household=2)).state, state(household=2, earnings=250))
 
+    def test_a_ratio_said_directly_outlives_the_family_size(self):
+        """비율은 말한 것이고, 금액 버튼으로 고른 구간은 가족 수에 맞춘 것이다"""
+        self.assertEqual(understand.without(state(household=2, percent=60), "household"), state(percent=60))
+        self.assertEqual(self.parse("아니 모두 넷이에요", {"set": [fact("household", 4, "넷")]}, state(household=2, percent=60)).state, state(household=4, percent=60))
+        self.assertEqual(understand.without(state(status={"single_household": True}, income=2), "single_household"), state())      # 1명의 금액으로 고른 구간
+        self.assertEqual(understand.without(state(status={"single_household": True}, percent=60), "single_household"), state(percent=60))
+
+    def test_a_topic_made_from_a_situation_goes_with_it(self):
+        pregnant = self.parse("임신 중이에요", {"set": [fact("pregnant", True, "임신 중")], "topic": "없음"}).state
+        self.assertEqual(pregnant["topic"], "임신")
+        self.assertEqual(self.parse("임신은 아니에요", {"set": [fact("pregnant", False, "아니에요")], "topic": "없음"}, pregnant).state["topic"], "")
+        born = self.parse("지난주에 낳았어요", {"set": [fact("pregnant", False, "낳았어요"), fact("newborn", True, "낳았어요")], "topic": "없음"}, pregnant).state
+        self.assertEqual(born["topic"], "출산")
+        self.assertEqual(understand.without(pregnant, "pregnant")["topic"], "")
+        self.assertEqual(understand.without({**pregnant, "topic": "월세"}, "pregnant")["topic"], "월세")      # 따로 말한 주제는 둔다
+
     def test_removing_income_leaves_nothing_behind(self):
         known = state(household=2, earnings=250, topic="월세")
         for name in ("earnings", "income"):

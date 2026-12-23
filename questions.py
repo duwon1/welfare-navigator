@@ -68,7 +68,7 @@ def _is_open(field: str, state: dict) -> bool:
         return False
     if field in ("region", "age"):
         return state[field] is None
-    if field == "birth" and not conditions.about_birth(state):
+    if field == "birth" and (state["target"] == "child" or not conditions.about_birth(state)):
         return False
     return not any(name in conditions.statuses(state) for option in OPTIONS[field] for name in option["set"]["status"])
 
