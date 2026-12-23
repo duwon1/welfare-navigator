@@ -163,15 +163,6 @@ def _listen(index, chat, message: str, before: dict, asked: str | None, shown: b
     return state, "search", update.tokens, notices
 
 
-def _official_region(index, state: dict) -> tuple[dict, list[str]]:
-    """직접 적은 시·군·구를 자료의 이름으로 바꾼다 ('부천' → '부천시'). 찾지 못하면 시·도만 남기고 알린다."""
-    sido, sigungu = state["region"] or ("", "")
-    if not sigungu or (sido, sigungu) in index._region:
-        return state, []
-    region = understand.resolve_region(index, f"{sido} {sigungu}", state) or [sido, ""]
-    return {**state, "region": region}, [] if region[1] else [f"‘{sigungu}’ 지역을 찾지 못해 {sido}로 찾았어요."]
-
-
 def turn(data: dict) -> dict:
     index = _gov
     message, raw, asked, shown, offset, exclude = (data.get(k) for k in ("message", "state", "asked", "shown", "offset", "exclude"))
@@ -189,9 +180,7 @@ def turn(data: dict) -> dict:
               "mode": "rules", "tokens": 0}
     if index is None:
         return {**result, "answer": NO_DATA, "mode": "unavailable"}
-    state, notices = _official_region(index, state)
     before = state
-    result.update(state=state, notices=notices)
 
     def show(hits: list) -> list[dict]:
         return [cards.make(index.items[h.idx], h.judged) for h in hits]
@@ -209,7 +198,7 @@ def turn(data: dict) -> dict:
     try:
         if message:
             state, intent, tokens, heard = _listen(index, chat, message, state, asked, bool(shown))
-            result.update(state=state, tokens=tokens, notices=notices + heard)
+            result.update(state=state, tokens=tokens, notices=heard)
             if intent == "unclear":
                 return {**result, "answer": SAY_AGAIN, "mode": "unavailable"}
             if intent == "detail" and (items := [it for s in shown for it in index.items if it["id"] == s]):

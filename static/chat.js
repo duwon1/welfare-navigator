@@ -1,9 +1,9 @@
 /* 대화 화면. 조건(state)은 이 화면이 들고 있다가 요청마다 보내고, 서버가 돌려준 값으로 바꾼다.
    버튼·조건 수정·더 보기는 message 없이 보낸다. 더 보기는 AI를 쓰지 않는다. */
 const $ = id => document.getElementById(id);
-const CONFIG = JSON.parse($('config').textContent);      // 대상, 지역, 조건 이름 (서버가 넣어 준다)
+const CONFIG = JSON.parse($('config').textContent);      // 대상, 조건 이름 (서버가 넣어 준다)
 const messagesEl = $('messages'), resultsEl = $('results'), input = $('input'), sendBtn = $('send'), statusEl = $('status');
-const EMPTY = { target: 'me', region: null, age: null, status: {}, income: null, topic: '', terms: [], names: [], need: '', skipped: [], asked: 0 };
+const EMPTY = { target: 'me', region: null, age: null, status: {}, household: null, earnings: null, income: null, percent: null, topic: '', terms: [], names: [], need: '', skipped: [], asked: 0 };
 const INCOME = ['50% 이하', '51~75%', '76~100%', '101~200%', '200% 초과'];
 const ERROR_TEXT = '문제가 생겼어요. 잠시 후 다시 시도해 주세요.';
 const TOO_MANY_TEXT = '요청이 너무 많아요. 잠시 후 다시 시도해 주세요.';
@@ -34,15 +34,17 @@ const merge = (base, change) => ({ ...base, ...change, status: { ...base.status,
 function without(base, field) {
   const next = { ...base, status: { ...base.status }, asked: 0 };
   if (field in next.status) delete next.status[field]; else next[field] = null;
+  if (['household', 'earnings', 'income'].includes(field)) next.income = next.percent = null;      // 소득 구간은 둘로 계산한 값이다. understand.py 의 without 과 같은 규칙이다
+  if (field === 'income') next.earnings = null;
   return next;
 }
 /* 알던 조건을 바꾸거나 지웠는가? 그러면 앞에서 한 말(need)에 옛 조건이 들어 있을 수 있어 버린다. conditions.py 의 contradicts 와 같은 규칙이다 */
 function contradicts(before, after) {
-  const { region, age, income } = before, r = after.region, a = after.age;
+  const { region, age } = before, r = after.region, a = after.age;
   return before.target !== after.target
     || !!region && (!r || region[0] !== r[0] || !!region[1] && region[1] !== r[1])
     || !!age && (!a || a[0] < age[0] || a[1] > age[1])
-    || !!income && income !== after.income
+    || ['household', 'earnings', 'income'].some(name => before[name] !== null && before[name] !== after[name])
     || Object.entries(before.status).some(([name, yes]) => after.status[name] !== yes);
 }
 const ageText = ([low, high]) => low === high ? `${low}세` : high >= 120 ? `${low}세 이상` : low === 0 ? `${high}세 이하` : `${low}~${high}세`;
@@ -53,7 +55,9 @@ function conditionList() {
   if (state.region) list.push(['region', state.region[1] || state.region[0], '지역']);
   if (state.age) list.push(['age', ageText(state.age), '나이']);
   for (const [name, yes] of Object.entries(state.status)) list.push([name, CONFIG.statuses[name] + (yes ? '' : ' 아님'), CONFIG.statuses[name]]);
-  if (state.income) list.push(['income', '중위소득 ' + INCOME[state.income - 1], '소득']);
+  if (state.household) list.push(['household', `가족 ${state.household}명`, '가족 수']);
+  if (state.earnings !== null) list.push(['earnings', !state.earnings ? '소득 없음' : `월 ${state.earnings.toLocaleString()}만원` + (state.percent === null ? '' : ` · 중위소득 약 ${state.percent}%`), '소득']);
+  else if (state.income) list.push(['income', '중위소득 ' + INCOME[state.income - 1], '소득']);
   return list;
 }
 function drawBar() {
@@ -75,45 +79,6 @@ $('restart').addEventListener('click', () => {
   started = false; current = null;
   messagesEl.replaceChildren(); resultsEl.replaceChildren();
   drawBar(); hello(); place(); input.focus();
-});
-
-/* 조건 추가 창 */
-const dialog = $('addDialog');
-let picked = {};
-function drawPicked() {
-  document.querySelectorAll('#statusList button').forEach(b => b.setAttribute('aria-pressed', String(picked[b.dataset.name] === true)));
-}
-$('add').addEventListener('click', () => {
-  picked = { ...state.status };
-  $('addSido').value = state.region ? state.region[0] : '';
-  $('addSigungu').value = state.region ? state.region[1] : '';
-  $('addAge').value = state.age && state.age[0] === state.age[1] ? state.age[0] : '';
-  $('addIncome').value = state.income || '';
-  drawPicked();
-  dialog.showModal();
-});
-$('statusList').append(...Object.entries(CONFIG.statuses).map(([name, label]) => {
-  const b = button('toggle', label, () => { if (picked[name] === true) delete picked[name]; else picked[name] = true; drawPicked(); });
-  b.dataset.name = name;
-  return b;
-}));
-$('addCancel').addEventListener('click', () => dialog.close());
-$('addSido').addEventListener('change', () => $('addSido').setCustomValidity(''));
-$('addForm').addEventListener('submit', e => {
-  e.preventDefault();
-  const age = $('addAge').value.trim(), sido = $('addSido').value;
-  if (!sido && $('addSigungu').value.trim()) {              // 시·군·구만으로는 어디인지 알 수 없다. 말없이 버리지 않는다
-    $('addSido').setCustomValidity('시·도도 함께 골라 주세요.');
-    $('addSido').reportValidity();
-    return;
-  }
-  dialog.close();
-  ask({ state: {
-    ...state, asked: 0, status: picked,
-    region: sido ? [sido, $('addSigungu').value.trim()] : null,
-    age: age ? [Number(age), Number(age)] : state.age && state.age[0] !== state.age[1] ? state.age : null,
-    income: Number($('addIncome').value) || null,
-  } }, '조건 고치기');
 });
 
 /* ---------- 혜택 카드 ---------- */
@@ -246,7 +211,8 @@ function askBox(q) {
   answers.setAttribute('role', 'group');
   answers.setAttribute('aria-label', q.text);
   q.options.forEach(o => answers.append(button('answer', o.label, () => ask({ state: merge(state, o.set) }, o.label))));
-  answers.append(button('answer skip', '건너뛰기', () => ask({ state: { ...state, skipped: [...state.skipped, q.field] } }, '건너뛰기')));
+  const skip = ['household', 'earnings'].includes(q.field) ? '잘 모르겠어요' : '건너뛰기';
+  answers.append(button('answer skip', skip, () => ask({ state: { ...state, skipped: [...state.skipped, q.field] } }, skip)));
   box.append(answers);
   return box;
 }
@@ -275,7 +241,7 @@ function addFailure(data, again) {
 
 /* 서버에 묻고 답을 돌려준다. 실패하면 mode가 unavailable이고, 다시 해 볼 만하면 retry가 true다 */
 async function request(body) {
-  busy = sendBtn.disabled = $('add').disabled = true;      // 조건 창을 열어 두면 방금 온 답을 덮어쓴다
+  busy = sendBtn.disabled = true;
   document.body.classList.add('busy');
   const loading = el('div', 'msg bot typing');
   loading.append(el('i'), el('i'), el('i'), el('span', '', '찾는 중이에요'));
@@ -297,7 +263,7 @@ async function request(body) {
     return { mode: 'unavailable', answer: ERROR_TEXT, retry: true };
   } finally {
     loading.remove();
-    busy = sendBtn.disabled = $('add').disabled = false; document.body.classList.remove('busy');
+    busy = sendBtn.disabled = false; document.body.classList.remove('busy');
   }
 }
 
@@ -317,7 +283,7 @@ async function ask(body, say, mine) {
   }
   const waiting = !data.question && JSON.stringify(state) === JSON.stringify(data.state);      // 되묻기나 "고마워요": 앞의 질문은 아직 답을 기다린다
   document.querySelectorAll('.answers').forEach(b => { if (!waiting || b.querySelector('.retry')) b.remove(); });      // 지난 질문의 버튼은 없앤다
-  const facts = s => JSON.stringify([s.target, s.region, s.age, s.status, s.income, s.topic]);
+  const facts = s => JSON.stringify([s.target, s.region, s.age, s.status, s.household, s.earnings, s.income, s.topic]);
   const changed = facts(state) !== facts(data.state);
   state = data.state;
   if (!waiting) asked = data.question ? data.question.field : null;

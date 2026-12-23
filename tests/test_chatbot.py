@@ -263,15 +263,6 @@ class TurnTests(TurnBase):
         for option in chatbot.questions.OPTIONS["topic"]:
             self.assertEqual((option["set"]["names"], option["set"]["need"]), ([], ""))
 
-    def test_typed_city_is_matched_to_the_official_name(self):
-        for typed in ("부천", "부천시 원미구", "부천시"):
-            with self.subTest(typed=typed):
-                r = self.turn({"state": state(topic="월세", region=["경기도", typed])}, picked(1))
-                self.assertEqual((r["state"]["region"], r["notices"]), (["경기도", "부천시"], []))
-                cache._store.clear()
-        r = self.turn({"state": state(topic="월세", region=["경기도", "없는동네"])}, picked(1))
-        self.assertEqual((r["state"]["region"], r["notices"]), (["경기도", ""], ["‘없는동네’ 지역을 찾지 못해 경기도로 찾았어요."]))
-
     def test_thanks_after_a_search_is_not_a_failed_search(self):
         before = state(topic="월세", age=[28, 28])
         r = self.turn({"message": "고마워요", "state": before}, understood(intent="other"))
