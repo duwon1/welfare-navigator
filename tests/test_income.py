@@ -35,8 +35,14 @@ class IncomeTests(unittest.TestCase):
         self.assertEqual([income.bracket(p) for p in (0, 1, 50, 51, 75, 76, 100, 101, 200, 201, 900)], [1, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5])
 
     def test_button_amounts_are_easy_numbers(self):
-        self.assertEqual(income.limits(2, IN_2026), [210, 310, 420, 840])
-        self.assertEqual(income.limits(1, IN_2026), [130, 190, 260, 510])
+        self.assertEqual(income.limits(2, IN_2026), [200, 310, 410, 830])
+        self.assertEqual(income.limits(1, IN_2026), [120, 190, 250, 510])
+
+    def test_saying_the_amount_on_a_button_gives_the_same_bracket(self):
+        for on in (IN_2026, IN_2027):
+            for household in range(1, 12):
+                said = [income.bracket(income.percent(household, amount, on)) for amount in income.limits(household, on)]
+                self.assertEqual(said, [1, 2, 3, 4], (household, on))
 
 
 if __name__ == "__main__":

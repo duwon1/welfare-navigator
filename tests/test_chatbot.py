@@ -214,6 +214,27 @@ class TurnTests(TurnBase):
         r = self.turn({"message": "중위소득 80%요", "state": state(topic="월세", household=2, asked=1), "asked": "earnings"}, understood(income={"value": 3, "quote": "80%"}), picked(1))
         self.assertEqual((r["state"]["income"], r["state"]["skipped"]), (3, []))
 
+    def test_saying_one_does_not_know_skips_the_question(self):
+        """가벼운 AI는 "잘 모르겠어요"를 복지와 무관한 말로 보기도 한다"""
+        before = state(topic="월세", earnings=250, asked=1)
+        for said in ("잘 모르겠어요", "몰라요", "글쎄요", "그냥 넘어갈게요"):
+            with self.subTest(said=said):
+                r = self.turn({"message": said, "state": before, "asked": "household"}, understood(intent="other"), picked(1))
+                self.assertIn("household", r["state"]["skipped"])
+                self.assertNotEqual((r["question"] or {}).get("field"), "household")
+        r = self.turn({"message": "고마워요", "state": before, "asked": "household"}, understood(intent="other"))
+        self.assertEqual((r["state"]["skipped"], r["answer"]), ([], chatbot.KEEP_GOING))
+
+    def test_family_size_alone_is_not_answered_with_a_greeting(self):
+        r = self.turn({"message": "셋이 살아요", "state": state(skipped=["topic"])}, understood(household={"value": 3, "quote": "셋이"}), picked())
+        self.assertNotIn(chatbot.GREETING, r["answer"])
+
+    def test_family_size_can_be_dropped_when_nothing_is_left(self):
+        alone = gov.GovIndex([{**it, "cond": {"age": None, "flags": ["JA0404"]}} for it in ITEMS], "2026-12-22")
+        with mock.patch.object(chatbot, "_gov", alone):
+            r = self.turn({"state": state(topic="월세", household=3)}, picked())
+        self.assertEqual([(x["field"], x["label"]) for x in r["relax"]], [("household", "가족 수")])
+
     def test_unanswered_question_is_not_repeated(self):
         r = self.turn({"message": "집 근처였으면 좋겠어요", "state": state(topic="월세", asked=1), "asked": "age"},
                       understood(), picked(1))

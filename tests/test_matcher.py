@@ -181,19 +181,25 @@ class QuestionTests(unittest.TestCase):
         """소득을 말했는데 아무 반응이 없으면 못 알아들은 것처럼 보인다"""
         self.assertEqual(questions.choose(gov.GovIndex(self.ages()[4:8] + FILLER), state(topic="월세", earnings=250)).field, "household")
 
+    def test_asks_the_family_size_even_after_three_questions(self):
+        """세 번째 질문에 답하면서 소득을 말한 사람"""
+        index = gov.GovIndex(self.ages() + FILLER)
+        self.assertEqual(questions.choose(index, state(topic="월세", earnings=250, asked=3)).field, "household")
+        self.assertIsNone(questions.choose(index, state(topic="월세", earnings=250, asked=3, skipped=["household"])))
+
     def test_asks_what_one_earns_last_and_only_when_the_family_size_was_said(self):
         index = gov.GovIndex(self.ages() + FILLER)
         self.assertEqual(questions.choose(index, state(topic="월세", household=2)).field, "age")
         with mock.patch.object(conditions.income, "today", return_value=date(2026, 12, 23)):
             q = questions.choose(index, state(topic="월세", household=2, skipped=["age"]))
-        self.assertEqual((q.field, [o["label"] for o in q.options]), ("earnings", ["210만원까지", "310만원까지", "420만원까지", "840만원까지", "840만원 넘게"]))
+        self.assertEqual((q.field, [o["label"] for o in q.options]), ("earnings", ["200만원까지", "310만원까지", "410만원까지", "830만원까지", "830만원 넘게"]))
         self.assertEqual([o["set"] for o in q.options], [{"income": n} for n in range(1, 6)])
         for known in ({"earnings": 0}, {"income": 3}, {"skipped": ["age", "earnings"]}):
             with self.subTest(known=known):
                 self.assertIsNone(questions.choose(index, state(**{"topic": "월세", "household": 2, "skipped": ["age"], **known})))
         with mock.patch.object(conditions.income, "today", return_value=date(2026, 12, 23)):
             alone = questions.choose(index, state(topic="월세", skipped=["age"], status={"single_household": True}))
-        self.assertEqual((alone.field, alone.options[0]["label"]), ("earnings", "130만원까지"))      # AI가 어느 칸에 적었든 혼자 산다는 말은 가족 수를 말한 것이다
+        self.assertEqual((alone.field, alone.options[0]["label"]), ("earnings", "120만원까지"))      # AI가 어느 칸에 적었든 혼자 산다는 말은 가족 수를 말한 것이다
         self.assertIsNone(questions.choose(index, state(topic="월세", skipped=["age"])))             # 아무 말도 하지 않은 사람에게는 묻지 않는다
 
     def test_never_asks_whether_one_lives_alone_after_the_family_size(self):

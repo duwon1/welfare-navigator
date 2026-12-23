@@ -35,6 +35,8 @@ KEEP_GOING = "네, 더 찾고 싶은 혜택이 있으면 편하게 말씀해 주
 JUDGING_RE = re.compile(r"받으실 수 있(?!는지|을지)|자격이 (됩니다|돼요|되세요|있으)|대상이(세요|십니다)")
 # 자기가 받을 수 있는지 묻거나 AI가 "네"로 답하면, 혜택 설명 같은 말도 자격을 단정하는 뜻이 된다
 ASKS_ABOUT_ME_RE = re.compile(r"받을 수|받나|될까|되나|돼요|되요|대상|자격|해당|가능")
+# 봇이 물은 것에 모른다고 한 말. 가벼운 AI는 복지와 무관한 말로 보기도 한다
+DONT_KNOW_RE = re.compile(r"모르|몰라|글쎄|패스|넘어갈|넘어가 ?줘|건너")
 SAYS_YES_RE = re.compile(r"(네|예|그럼요|물론)[\s,.!]")
 QUESTION_TEXT = {
     "topic": "어떤 도움을 찾고 계세요?",
@@ -78,12 +80,12 @@ def _ai_caller():
 
 # ---------- 화면에 보낼 것 ----------
 def _knows_something(state: dict) -> bool:
-    return bool(state["region"] or state["age"] or state["income"] or state["status"])
+    return bool(state["region"] or state["age"] or state["income"] or state["household"] or state["status"])
 
 
 def _relax(index, state: dict) -> list[dict]:
     """결과가 없을 때, 하나만 지우면 결과가 생기는 조건."""
-    fields = [f for f in ("age", "region", "income") if state[f]] + list(state["status"])
+    fields = [f for f in ("age", "region", "household", "income") if state[f]] + list(state["status"])
     counts = [(f, len(matcher.rank(index, understand.without(state, f)))) for f in fields]
     return [{"field": f, "label": conditions.FIELD_LABELS[f], "count": n} for f, n in counts if n]
 
@@ -145,7 +147,8 @@ def _listen(index, chat, message: str, before: dict, asked: str | None, shown: b
     """메시지를 읽어 (새 상태, 종류, 토큰, 알릴 말)을 돌려준다."""
     update = understand.parse(index, message, before, asked, chat, shown)
     state, notices = update.state, []
-    if update.intent != "search":
+    unsure = update.intent == "other" and asked and DONT_KNOW_RE.search(message)
+    if update.intent != "search" and not unsure:
         return state, update.intent, update.tokens, []
     if state["target"] != before["target"]:
         cleared = before["age"] or before["status"] or before["income"] or before["household"] or before["earnings"] is not None

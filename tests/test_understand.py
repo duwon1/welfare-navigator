@@ -128,6 +128,11 @@ class ParseTests(unittest.TestCase):
         alone = state(status={"single_household": True}, income=3)      # 1명의 금액 버튼으로 고른 구간이다
         self.assertEqual(self.parse("이제 둘이 살아요", {"set": [fact("household", 2, "둘이")]}, alone).state, state(household=2))
 
+    def test_a_ratio_is_kept_when_the_amount_said_with_it_cannot_be_used(self):
+        both = {"set": [fact("income", 3, "중위소득 80%"), fact("earnings", money((250, "month")), "월 250")]}
+        self.assertEqual(self.parse("월 250이고 중위소득 80%래요", dict(both)).state, state(income=3))
+        self.assertEqual(self.parse("월 250이고 중위소득 80%래요", dict(both), state(household=2)).state, state(household=2, earnings=250))
+
     def test_removing_income_leaves_nothing_behind(self):
         known = state(household=2, earnings=250, topic="월세")
         for name in ("earnings", "income"):

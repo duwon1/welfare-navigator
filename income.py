@@ -35,5 +35,5 @@ def bracket(percent: int) -> int:
 
 
 def limits(household: int, on: date) -> list[int]:
-    """구간의 경계가 되는 한 달 소득(만원). 버튼에 쓰므로 10만원 단위로 맞춘다."""
-    return [round(median(household, on) * step / 100 / MAN / 10) * 10 for step in STEPS]
+    """구간의 경계가 되는 한 달 소득(만원). 버튼에 쓰므로 10만원 단위로 자른다. 올리면 그 금액이 다음 구간에 들어간다."""
+    return [median(household, on) * step // (100 * MAN * 10) * 10 for step in STEPS]

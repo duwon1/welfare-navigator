@@ -187,7 +187,7 @@ def parse(index, message: str, state: dict, asked: str | None, chat, shown: bool
         quote = entry.get("quote")
         return name == asked or (isinstance(quote, str) and bool(_squash(quote)) and _squash(quote) in said)
 
-    new, dropped = state, []
+    new, dropped, heard = state, [], {}
     target = reply.get("target")
     if isinstance(target, dict) and isinstance(target.get("value"), str) and target["value"] in conditions.TARGETS and supported("target", target):
         if target["value"] != state["target"]:
@@ -203,7 +203,9 @@ def parse(index, message: str, state: dict, asked: str | None, chat, shown: bool
         if changed is None:
             dropped.append(name)
         else:
-            new = changed
+            new, heard[name] = changed, entry.get("value")
+    if "income" in heard and "earnings" in heard and new["income"] is None:      # 가족 수를 몰라 금액을 쓸 수 없으면 함께 말한 비율을 쓴다
+        new = _with_fact(index, new, "income", heard["income"])
     if conditions.contradicts(state, new):
         new = {**new, "need": ""}
     topic = reply.get("topic")

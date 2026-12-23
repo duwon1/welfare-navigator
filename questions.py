@@ -74,12 +74,13 @@ def _is_open(field: str, state: dict) -> bool:
 
 
 def choose(index, state: dict) -> Question | None:
-    if state["asked"] >= MAX_IN_A_ROW:
+    ask_family = state["earnings"] and not conditions.household_size(state) and "household" not in state["skipped"]
+    if state["asked"] >= MAX_IN_A_ROW and not ask_family:
         return None
     hits = matcher.rank(index, state)
     if not state["topic"] and "topic" not in state["skipped"]:
         return Question("topic", OPTIONS["topic"], TOP_N, len(hits))     # 무엇을 찾는지 모르면 그것부터 묻는다
-    if state["earnings"] and not conditions.household_size(state) and "household" not in state["skipped"]:
+    if ask_family:
         return Question("household", FAMILY, 0, len(hits))               # 버는 돈만으로는 소득 기준에 맞는지 알 수 없다
     if len(hits) <= MIN_CANDIDATES:
         return None
