@@ -1,6 +1,4 @@
 """후보 가운데 도움이 될 혜택을 AI가 고른다. 고른 것을 읽고 확인하는 일은 confirm.py 가 한다."""
-import json
-import re
 from dataclasses import dataclass
 
 import candidates
@@ -12,10 +10,6 @@ CONSIDER, SHOW = 6, 4      # 따져 보는 최대 개수, 보여 주는 최대 �
 DIRECT, SIMILAR = "직접", "비슷"
 MAX_TOKENS = 1500          # 생각하는 데 쓰는 토큰까지 들어간다
 INCOME = ("50% 이하", "51~75%", "76~100%", "101~200%", "200% 초과")
-# 자격을 단정하는 말. AI가 이렇게 쓰면 준비된 문장으로 바꾼다
-PROMISE_RE = re.compile(r"받(을|으실) 수도? 있(?!는지|을지)|받게 되|자격이 (됩니다|돼요|되세요|있)|대상(입니다|이에요|이세요|이십니다|이시|자입니다|이 (됩니다|돼요|되세요|되십니다)|에 (해당|포함))"
-                        r"|해당(됩니다|돼요|되세요|되십니다|하세요|합니다|하십니다)")
-AMOUNT_RE = re.compile(r"\d[\d,.]*(?:만|천|백|억)*(?:원|%|퍼센트|배|개월|년|일|회)|[일이삼사오육칠팔구수몇]*[십백천만억][일이삼사오육칠팔구십백천만억]*원(?!하|서|활|인|래|칙)")      # 금액과 기간. 띄어쓰기를 없앤 글에서 찾는다
 
 PROMPT = f"""너는 복지 혜택을 함께 찾아 주는 친절한 안내원이다. [후보]를 모두 읽고 사용자에게 정말 도움이 되는 것을 고른 뒤, 정해진 JSON으로 답한다. 앞쪽 {candidates.DEEP}개는 내용까지, 나머지는 이름만 있다. 이름만 있어도 무엇을 해 주는지 분명하면 똑같이 고른다.
 
@@ -43,17 +37,6 @@ class Pick:
     tokens: int
 
 
-def _squash(text: str) -> str:
-    return re.sub(r"\s+", "", text)
-
-
-def is_safe(text: str, context: str, promise: re.Pattern = PROMISE_RE) -> bool:
-    """자격을 단정하지 않고, 자료에 없는 숫자와 금액을 쓰지 않았는가?"""
-    known = _squash(context)
-    return (bool(text) and not promise.search(text) and set(re.findall(r"\d+", text)) <= set(re.findall(r"\d+", context))
-            and all(amount in known for amount in AMOUNT_RE.findall(_squash(text))))
-
-
 def situation(state: dict, message: str, total: int) -> str:
     known = [f"대상: {conditions.TARGETS[state['target']]}",
              "사는 곳: " + (" ".join(state["region"]).strip() if state["region"] else "모름")]
@@ -64,22 +47,10 @@ def situation(state: dict, message: str, total: int) -> str:
     if state["income"]:
         known.append(f"소득: 기준 중위소득 {INCOME[state['income'] - 1]}" + ("" if state["percent"] is None else f" (약 {state['percent']}%)"))
     known += [conditions.FIELD_LABELS[name] + ("" if yes else " 아님") for name, yes in state["status"].items()]
-    said = " / ".join(dict.fromkeys(filter(None, [state["need"], message])))      # 버튼을 눌러도 처음에 한 말을 함께 보낸다
+    said = " / ".join(dict.fromkeys(filter(None, [state["need"], message])))      # 버튼을 눌러도 찾는 까닭을 함께 보낸다
     lines = [f"[사용자의 말] {said}"] if said else []
     return "\n".join([*lines, f"[찾는 것] {state['topic'] or '아직 모름'}", f"[아는 조건] {', '.join(known)}",
                       f"[조건에 맞는 혜택] 모두 {total}개"])
-
-
-def _spoken_name(name: str) -> str:
-    """AI가 줄여 말하는 이름. '주거급여 (맞춤형 급여)' → '주거급여'. 너무 짧으면 다른 말과 헷갈리므로 줄이지 않는다"""
-    short = re.sub(r"(지원사업|지원|사업|지급)$", "", re.sub(r"\(.*?\)", "", _squash(name)))
-    return short if len(short) >= 4 else _squash(name)
-
-
-def mentions_others(text: str, picked: list[str], others: list[str]) -> bool:
-    """보여 주기로 한 것이 아닌 혜택의 이름을 말했는가?"""
-    text, *picked = map(_squash, [text, *picked])
-    return any(name in text and not any(name in p for p in picked) for name in map(_spoken_name, others))
 
 
 def pick(index, pool: list[Hit], state: dict, message: str, total: int, chat) -> Pick:
