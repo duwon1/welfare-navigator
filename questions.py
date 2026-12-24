@@ -21,10 +21,10 @@ def _yes_no(name: str) -> list[dict]:
 
 
 OPTIONS = {
-    "topic": [{"label": label, "set": {"topic": label, "terms": terms, "names": [], "need": ""}} for label, terms in (
-        ("월세·주거", ["월세", "전세", "임대주택"]), ("취업", ["구직", "직업훈련"]), ("생활비", ["생계", "생활안정"]),
-        ("의료비", ["진료비", "치료비"]), ("출산·육아", ["출산", "육아", "임신"]), ("학비", ["장학금", "등록금"]),
-        ("창업", ["소상공인"]))],
+    "topic": [{"label": label, "set": {"topic": label, "terms": terms, "names": [], "need": "", "life": life, "topic_from": ""}} for label, terms, life in (
+        ("월세·주거", ["월세", "전세", "임대주택"], ""), ("취업", ["구직", "직업훈련"], ""), ("생활비", ["생계", "생활안정"], ""),
+        ("의료비", ["진료비", "치료비"], ""), ("출산·육아", ["출산", "육아", "임신"], "birth"), ("학비", ["장학금", "등록금"], ""),
+        ("창업", ["소상공인"], ""))],
     "region": [{"label": alias, "set": {"region": [sido, ""]}} for alias, sido in (
         ("서울", "서울특별시"), ("경기", "경기도"), ("인천", "인천광역시"), ("부산", "부산광역시"), ("대구", "대구광역시"),
         ("대전", "대전광역시"), ("울산", "울산광역시"), ("세종", "세종특별자치시"), ("강원", "강원특별자치도"),
@@ -39,6 +39,8 @@ OPTIONS = {
     "no_house": _yes_no("no_house"),
     "many_children": _yes_no("many_children"),
 }
+# 조건 이름 → 그것을 묻는 질문. 지운 조건은 다시 묻지 않는다
+FIELD_OF = {"income": "earnings", **{name: field for field in ("work", "birth") for option in OPTIONS[field] for name in option["set"]["status"]}}
 FAMILY = [{"label": f"{n}명", "set": {"household": n}} for n in range(1, 8)]      # 더 많으면 말로 답한다
 
 

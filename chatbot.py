@@ -38,10 +38,6 @@ JUDGING_RE = re.compile(r"받으실 수 있(?!는지|을지)|자격이 (됩니�
 # 자기가 받을 수 있는지 묻거나 AI가 "네"로 답하면, 혜택 설명 같은 말도 자격을 단정하는 뜻이 된다
 ASKS_ABOUT_ME_RE = re.compile(r"받을 수|받나|될까|되나|돼요|되요|대상|자격|해당|가능|저도|나도|제가|내가")
 ASKS_WHAT_RE = re.compile(r"누구|누가|뭘|뭐|무엇|얼마|어떤|언제|어디")      # "대상이 누구예요?"는 내 자격을 묻는 말이 아니다
-# 봇이 물은 것에 모른다고 한 말. 가벼운 AI는 복지와 무관한 말로 보기도 한다
-DONT_KNOW_RE = re.compile(r"모르|몰라|글쎄|패스|넘어갈|넘어가 ?줘|건너")
-# "다른 건 없어?" 새로 말한 조건이 없으면 다시 찾아도 같은 혜택이 나온다
-MORE_RE = re.compile(r"(다른|딴)\s*(거|건|것|게|혜택)|더\s*(없|있|보여|알려)|또\s*(없|있)")
 SAYS_YES_RE = re.compile(r"(네|예|그럼요|물론)[\s,.!]")
 YES_YOU_CAN_RE = re.compile(r"(신청|이용)(할|하실) 수 있|가능(합니다|해요|하세요|하십니다)")      # "네"로 시작할 때만 자격을 단정하는 뜻이다
 DATE_RE = re.compile(r"(20\d\d)\s*[.\-/]\s*(\d{1,2})\s*[.\-/]\s*(\d{1,2})")
@@ -165,43 +161,14 @@ def _detail(items: list[dict], chat, message: str) -> tuple[str, int]:
 
 
 # ---------- 한 번의 대화 ----------
-def _was_answered(field: str, before: dict, after: dict) -> bool:
-    if field == "household":
-        return bool(conditions.household_size(after))      # "혼자요"라고 답하면 가족 수가 아니라 1인가구로 듣는다
-    if field == "earnings":
-        return after["earnings"] is not None or after["income"] is not None
-    options = [option["set"] for option in questions.OPTIONS[field]]
-    if _about_situation(field):
-        old, new = conditions.statuses(before), conditions.statuses(after)
-        return any(old.get(name) != new.get(name) for option in options for name in option["status"])
-    return any(before[key] != after[key] for option in options for key in option)
-
-
-def _about_situation(field: str) -> bool:
-    return "status" in questions.OPTIONS.get(field, [{"set": {}}])[0]["set"]
-
-
-def _taken_back(before: dict, after: dict) -> list[str]:
-    """말로 빼 달라고 한 조건의 질문. 바로 다시 묻지 않는다."""
-    if before["target"] != after["target"]:
-        return []
-    gone = [name for name in ("region", "age") if before[name] and not after[name]]
-    if before["household"] and not conditions.household_size(after):
-        gone.append("household")
-    if before["household"] == after["household"] and (before["earnings"] is not None or before["income"]) and after["earnings"] is None and not after["income"]:
-        gone.append("earnings")
-    return gone
-
-
 def _listen(index, chat, message: str, before: dict, asked: str | None, shown: bool) -> tuple[dict, str, int, list[str]]:
     """메시지를 읽어 (새 상태, 종류, 토큰, 알릴 말)을 돌려준다."""
     update = understand.parse(index, message, before, asked, chat, shown)
     state, notices = update.state, []
-    unsure = update.intent == "other" and asked and DONT_KNOW_RE.search(message)
-    if update.intent != "search" and not unsure:
-        return state, update.intent, update.tokens, []
-    if shown and state == before and MORE_RE.search(message):
-        return before, "more", update.tokens, []
+    skipped = [questions.FIELD_OF.get(name, name) for name in update.removed if name != "topic"] + ([asked] if update.skip else [])
+    state = conditions.clean_state({**state, "skipped": [*state["skipped"], *skipped], "asked": state["asked"] if asked else 0})
+    if update.intent != "search":
+        return (state if update.intent == "detail" else before), update.intent, update.tokens, []
     if state["target"] != before["target"]:
         cleared = before["age"] or before["status"] or before["income"] or before["household"] or before["earnings"] is not None
         notices.append(f"이제 {conditions.TARGETS[state['target']]}의 혜택을 찾아요." + (" 나이와 하는 일 같은 조건은 비웠어요." if cleared else ""))
@@ -213,13 +180,6 @@ def _listen(index, chat, message: str, before: dict, asked: str | None, shown: b
     words, old = (list(dict.fromkeys(s["terms"] + s["names"])) for s in (state, before))
     if words and words != old:
         notices.append(", ".join(f"‘{w}’" for w in words) + " 같은 말로도 찾아봤어요.")
-    if not asked:
-        state = {**state, "asked": 0}
-    elif not _was_answered(asked, before, state):
-        # 바뀐 것이 없거나 상황을 묻는 질문에 다른 상황으로 답했으면 다시 묻지 않는다. 다른 것을 말했거나 고쳐 말했으면 질문은 아직 남았다
-        if (state == before and not update.place) or (_about_situation(asked) and before["status"] != state["status"] and before["target"] == state["target"]):
-            state = {**state, "skipped": [*state["skipped"], asked]}
-    state = conditions.clean_state({**state, "skipped": [*state["skipped"], *_taken_back(before, state)]})
     return state, "search", update.tokens, notices
 
 
@@ -235,9 +195,9 @@ def turn(data: dict) -> dict:
     offset = offset if isinstance(offset, int) and offset > 0 else 0
     exclude = [s for s in exclude if isinstance(s, str)][:picker.SHOW] if isinstance(exclude, list) else []
 
-    # hits: 가장 맞는 혜택(찾는 내용과 달라 loose면 조건만 맞는 혜택), maybe: 함께 살펴볼 혜택, others: 관련 있을 수 있는 혜택, dropped: 읽어 보니 맞지 않아 뺀 혜택의 id
+    # hits: 가장 맞는 혜택(찾는 내용과 달라 loose면 조건만 맞는 혜택), maybe: 함께 살펴볼 혜택, others: 관련 있을 수 있는 혜택, dropped: 읽어 보니 맞지 않아 뺀 혜택의 id, keep: 화면의 혜택을 그대로 두라는 뜻
     result = {"state": state, "hits": [], "maybe": [], "others": [], "dropped": [], "checked": True, "total": 0, "loose": False, "relax": [], "question": None, "notices": [],
-              "mode": "rules", "tokens": 0}
+              "keep": False, "mode": "rules", "tokens": 0}
     if index is None:
         return {**result, "answer": NO_DATA, "mode": "unavailable"}
     before = state
@@ -263,7 +223,7 @@ def turn(data: dict) -> dict:
                 return {**result, "answer": SAY_AGAIN, "mode": "unavailable"}
             if intent == "detail" and (items := [it for s in shown for it in index.items if it["id"] == s]):
                 answer, used = _detail(items, chat, message)
-                return {**result, "answer": answer, "tokens": tokens + used, "mode": "ai"}
+                return {**result, "answer": answer, "tokens": tokens + used, "mode": "ai", "keep": True}
 
             if intent == "more":
                 return {**result, "answer": SEE_MORE}

@@ -7,7 +7,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import conditions  # noqa: E402
 import gov  # noqa: E402
-import understand  # noqa: E402
 
 CITIES = ("부산광역시 해운대구", "부산광역시 북구", "부산광역시 중구", "대구광역시 북구", "대구광역시 중구", "대구광역시 동구", "서울특별시 중구", "서울특별시 성동구", "인천광역시 계양구",
           "경기도 고양시", "경기도 광주시", "경기도 시흥시", "충청북도 청주시", "충청남도 천안시", "경상북도 포항시", "경상북도 청도군", "경상북도 영양군", "경상북도 구미시",
@@ -23,28 +22,6 @@ INDEX = gov.GovIndex([item(f"{city} 안내", city, "시군구") for city in CITI
 
 
 class RegionTests(unittest.TestCase):
-    def resolve(self, text, **known):
-        return understand.resolve_region(INDEX, text, conditions.clean_state(known))
-
-    def test_region_names_are_read_from_the_front_of_a_word(self):
-        """'해운대구' 속의 '대구', '청주시흥덕구' 속의 '시흥'은 사는 곳이 아니다"""
-        for said, expected in (
-            ("해운대구", ["부산광역시", "해운대구"]), ("계양구", ["인천광역시", "계양구"]), ("전남 구례", ["전남광주통합특별시", "구례군"]), ("전남구례군", ["전남광주통합특별시", "구례군"]),
-            ("천안시 동남구", ["충청남도", "천안시"]), ("포항시 북구", ["경상북도", "포항시"]), ("포항 남구", ["경상북도", "포항시"]), ("고양시 덕양구", ["경기도", "고양시"]),
-            ("고양시 일산동구", ["경기도", "고양시"]), ("청주시 흥덕구", ["충청북도", "청주시"]), ("청주시흥덕구", ["충청북도", "청주시"]),
-            ("경기도 광주", ["경기도", "광주시"]), ("경기 광주시", ["경기도", "광주시"]), ("광주", ["전남광주통합특별시", ""]), ("광주시", ["전남광주통합특별시", ""]),
-            ("광주광역시 북구", ["전남광주통합특별시", "북구"]), ("대구 북구", ["대구광역시", "북구"]), ("서울시 성동구", ["서울특별시", "성동구"]), ("서울특별시 중구", ["서울특별시", "중구"]),
-            ("제주시", ["제주특별자치도", "제주시"]), ("제주도", ["제주특별자치도", ""]), ("경상남도 고성", ["경상남도", "고성군"]), ("시흥", ["경기도", "시흥시"]), ("경기시흥시", ["경기도", "시흥시"]), ("서울도봉구", ["서울특별시", "도봉구"]), ("서울시성동구", ["서울특별시", "성동구"]), ("고양시 경기도", ["경기도", "고양시"]),
-        ):
-            with self.subTest(said=said):
-                self.assertEqual(self.resolve(said), expected)
-
-    def test_unclear_places_are_not_guessed(self):
-        for said in ("충청도", "중구", "고성", "화성", ""):
-            with self.subTest(said=said):
-                self.assertIsNone(self.resolve(said))
-        self.assertEqual(self.resolve("중구", region=["대구광역시", ""]), ["대구광역시", "중구"])      # 아는 시·도 안에서 찾는다
-
     def test_organization_without_a_name_does_not_stop_the_service(self):
         index = gov.GovIndex([item("이름 없는 기관", "", "시군구"), item("월세 지원")])
         self.assertEqual(index.n, 2)

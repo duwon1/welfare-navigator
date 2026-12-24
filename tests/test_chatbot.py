@@ -205,7 +205,7 @@ class TurnTests(TurnBase):
         self.assertEqual((r["state"]["household"], r["state"]["skipped"]), (3, []))
 
     def test_not_knowing_the_family_size_goes_on_without_income(self):
-        r = self.turn({"message": "글쎄요", "state": state(topic="월세", earnings=250, asked=1), "asked": "household"}, understood(), picked(1))
+        r = self.turn({"message": "글쎄요", "state": state(topic="월세", earnings=250, asked=1), "asked": "household"}, understood(intent="skip"), picked(1))
         self.assertIn("household", r["state"]["skipped"])
         self.assertNotEqual((r["question"] or {}).get("field"), "household")
 
@@ -216,14 +216,11 @@ class TurnTests(TurnBase):
         r = self.turn({"message": "중위소득 80%요", "state": state(topic="월세", household=2, asked=1), "asked": "earnings"}, understood(income={"value": 80, "quote": "80%"}), picked(1))
         self.assertEqual((r["state"]["income"], r["state"]["skipped"]), (3, []))
 
-    def test_saying_one_does_not_know_skips_the_question(self):
-        """가벼운 AI는 "잘 모르겠어요"를 복지와 무관한 말로 보기도 한다"""
+    def test_passing_on_a_question_is_heard_by_the_ai(self):
         before = state(topic="월세", earnings=250, asked=1)
-        for said in ("잘 모르겠어요", "몰라요", "글쎄요", "그냥 넘어갈게요"):
-            with self.subTest(said=said):
-                r = self.turn({"message": said, "state": before, "asked": "household"}, understood(intent="other"), picked(1))
-                self.assertIn("household", r["state"]["skipped"])
-                self.assertNotEqual((r["question"] or {}).get("field"), "household")
+        r = self.turn({"message": "기억이 안 나요", "state": before, "asked": "household"}, understood(intent="skip"), picked(1))
+        self.assertIn("household", r["state"]["skipped"])
+        self.assertNotEqual((r["question"] or {}).get("field"), "household")
         r = self.turn({"message": "고마워요", "state": before, "asked": "household"}, understood(intent="other"))
         self.assertEqual((r["state"]["skipped"], r["answer"]), ([], chatbot.KEEP_GOING))
 
@@ -239,7 +236,7 @@ class TurnTests(TurnBase):
 
     def test_an_unknown_region_is_told_and_still_asked(self):
         """"중구"는 여러 도시에 있다. 말없이 버리면 지역 혜택을 하나도 못 본다"""
-        where = understood(region={"value": "중구", "quote": "중구"})
+        where = understood(region={"value": {"sido": "모름", "sigungu": "중구"}, "quote": "중구"})
         r = self.turn({"message": "중구요", "state": state(topic="월세", asked=1), "asked": "region"}, where, picked(1))
         self.assertNotIn("region", r["state"]["skipped"])
         self.assertIn("‘중구’가 어디인지 찾지 못했어요. ‘서울 중구’처럼 시·도를 함께 말씀해 주세요.", r["notices"])
@@ -252,17 +249,22 @@ class TurnTests(TurnBase):
             with self.subTest(message=message):
                 r = self.turn({"message": message, "state": before, "asked": "region"}, heard, picked(1))
                 self.assertEqual(r["state"]["skipped"], [])
-        r = self.turn({"message": "글쎄 뭐", "state": before, "asked": "region"}, understood(), picked(1))
-        self.assertEqual((r["state"]["skipped"], r["state"]["asked"]), (["region"], 1 + bool(r["question"])))      # 바뀐 것이 없으면 건너뛴다. 센 수는 그대로 둔다
+        r = self.turn({"message": "글쎄 뭐", "state": before, "asked": "region"}, understood(intent="skip"), picked(1))
+        self.assertEqual((r["state"]["skipped"], r["state"]["asked"]), (["region"], 1 + bool(r["question"])))      # 센 수는 그대로 둔다
+
+    def test_asking_back_does_not_lose_the_question(self):
+        """"나이는 왜 물어보세요?"라고 했다고 나이를 영영 묻지 않으면 안 된다"""
+        r = self.turn({"message": "나이는 왜 물어보세요?", "state": state(topic="월세", asked=1), "asked": "age"}, understood(), picked(1))
+        self.assertEqual((r["state"]["skipped"], r["question"]["field"]), ([], "age"))
 
     def test_another_situation_counts_as_the_answer(self):
         """"지금 어떤 상황이세요?"에 "아파서 쉬어요"라고 했는데 같은 질문을 또 하지 않는다"""
-        r = self.turn({"message": "몸이 아파서 쉬고 있어요", "state": state(topic="월세", asked=1), "asked": "work"}, understood(ill={"value": True, "quote": "아파서"}), picked(1))
+        r = self.turn({"message": "몸이 아파서 쉬고 있어요", "state": state(topic="월세", asked=1), "asked": "work"}, understood(intent="skip", ill={"value": True, "quote": "아파서"}), picked(1))
         self.assertEqual((r["state"]["status"], r["state"]["skipped"]), ({"ill": True}, ["work"]))
 
     def test_removed_conditions_are_not_asked_right_away(self):
-        known = state(topic="월세", region=["경기도", "부천시"], age=[30, 30], household=2, earnings=250)
-        for name, field in (("region", "region"), ("age", "age"), ("household", "household"), ("earnings", "earnings")):
+        known = state(topic="월세", region=["경기도", "부천시"], age=[30, 30], household=2, earnings=250, status={"employee": True})
+        for name, field in (("region", "region"), ("age", "age"), ("household", "household"), ("earnings", "earnings"), ("income", "earnings"), ("employee", "work")):
             with self.subTest(name=name):
                 r = self.turn({"message": f"{name} 빼 주세요", "state": known}, understood(remove=[name]), picked(1))
                 self.assertIn(field, r["state"]["skipped"])
@@ -274,7 +276,7 @@ class TurnTests(TurnBase):
 
     def test_asking_for_others_points_to_more_and_keeps_the_question(self):
         before = state(topic="월세", asked=1)
-        r = self.turn({"message": "다른 건 없어?", "state": before, "asked": "age", "shown": ["y0"]}, understood())
+        r = self.turn({"message": "다른 건 없어?", "state": before, "asked": "age", "shown": ["y0"]}, understood(intent="more"))
         self.assertEqual((r["state"], r["question"], r["hits"], self.ai.call_count, r["answer"]), (before, None, [], 1, chatbot.SEE_MORE))
         r = self.turn({"message": "다른 건 없어? 문화생활도 궁금해", "state": before, "shown": ["y0"]}, understood(topic="문화 체육"), picked(1))
         self.assertEqual(r["state"]["topic"], "문화 체육")      # 새로 찾는 것이 있으면 찾는다
@@ -285,15 +287,14 @@ class TurnTests(TurnBase):
         self.assertEqual((r["hits"], r["maybe"], r["others"]), ([], [], []))
         self.assertNotIn("보여 드릴게요", r["answer"])
 
-    def test_unanswered_question_is_not_repeated(self):
-        r = self.turn({"message": "집 근처였으면 좋겠어요", "state": state(topic="월세", asked=1), "asked": "age"},
-                      understood(), picked(1))
-        self.assertIn("age", r["state"]["skipped"])
-        self.assertTrue(r["question"] is None or r["question"]["field"] != "age")
-
     def test_new_topic_allows_new_questions(self):
         r = self.turn({"message": "월세 찾아줘", "state": state(topic="문화", asked=3)}, self.MONTHLY, picked(1))
         self.assertIsNotNone(r["question"])
+
+    def test_a_question_about_the_cards_keeps_the_screen_and_the_new_condition(self):
+        r = self.turn({"message": "저 62살인데 이거 어디서 신청해요?", "state": state(topic="월세"), "shown": ["y1"]},
+                      understood(intent="detail", age={"value": {"born": 0, "low": 62, "high": 62}, "quote": "62살"}), ("주민센터에서 신청하세요.", 20, "m"))
+        self.assertEqual((r["state"]["age"], r["keep"], r["hits"]), ([62, 62], True, []))
 
     def test_detail_question_uses_only_shown_benefits(self):
         r = self.turn({"message": "그건 어디서 신청해?", "state": state(topic="월세"), "shown": ["y1"]},

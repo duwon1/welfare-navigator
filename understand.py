@@ -1,29 +1,34 @@
 """사용자의 말을 조건으로 바꾼다. AI가 읽고, 코드가 검사한다.
 
-AI가 뽑은 조건은 근거로 든 말이 실제 메시지에 있을 때만 받아들인다.
+말의 뜻은 모두 AI가 읽는다. 코드는 근거로 든 말이 메시지에 있는지, 값이 목록과 범위에 드는지만 보고, 셈을 한다.
 """
 import json
 import re
 from dataclasses import dataclass, field
 
 import conditions
+import income
 import llm
+from gov import SIDO_ALIASES
 
 MAX_TOKENS = 1500      # 생각하는 데 쓰는 토큰까지 들어간다
 
 PROMPT = """너는 복지 혜택 챗봇에서 사용자의 말을 조건으로 정리하는 도우미다. 정해진 칸을 모두 채운 JSON으로 답한다.
 
 먼저 무엇을 도와 달라는 말인지 적는다.
-- topic: 이번 말에서 필요로 하는 도움, 묻는 제도, 겪는 어려움을 짧은 명사로 ("보청기 값이 비싸요" → "보청기 구입비", "문화누리카드가 뭐예요?" → "문화누리카드"). 나이·지역 같은 조건만 말했거나 직전 질문에 짧게 답했거나 인사일 때만 "없음"
-- terms: topic을 공공기관이 쓰는 말로 바꾼 낱말 최대 3개. topic이 "없음"이면 빈 목록
-- names: 그 필요를 덜어 줄 수 있는, 실제로 있는 제도나 공공기관 지원의 이름 최대 5개. 사용자가 쓴 말과 글자가 달라도 같은 필요를 다루면 쓴다 ("장례 치를 돈이 없어요" → "장제급여", "사망일시금"). 지역 이름이나 "지원", "혜택"처럼 뜻이 넓은 말만 쓰지 않고, 이름이 확실하지 않으면 쓰지 않는다. topic이 "없음"이면 빈 목록
+- topic: 이번 말에서 필요로 하는 도움, 묻는 제도, 겪는 어려움을 짧은 명사로 ("보청기 값이 비싸요" → "보청기 구입비", "문화누리카드가 뭐예요?" → "문화누리카드"). 임신이나 장애처럼 상황만 말했어도 그것이 도움이 필요한 까닭이면 그 상황에 필요한 도움을 적는다. 사는 곳 이름은 넣지 않는다. 나이·지역 같은 조건만 말했거나 직전 질문에 짧게 답했거나 인사이면 null
+- topic_from: topic이 사용자가 말한 필요가 아니라 상황에서 나온 것이면 그 상황의 조건 이름, 아니면 null
+- need: 지금 찾는 도움과 그 까닭을 100자 안의 한 문장으로. [지금까지 아는 조건]의 need에 이번 말을 합쳐 고쳐 쓴다. 나이, 사는 곳, 가족 수, 소득, 상황처럼 조건 칸에 넣은 것과 이제 틀린 내용은 뺀다. 숫자를 새로 만들지 않는다. 찾는 것이 없으면 null
+- life: 찾는 도움이 임신이나 출산에 관한 것이면 birth, 태어난 아이나 학생을 키우는 일이면 child, 그 밖에는 none. 아이를 돌보는 직업을 구하는 것은 none
+- terms: topic을 공공기관이 쓰는 말로 바꾼 낱말 최대 3개. topic이 null이면 빈 목록
+- names: 그 필요를 덜어 줄 수 있는, 실제로 있는 제도나 공공기관 지원의 이름 최대 5개. 사용자가 쓴 말과 글자가 달라도 같은 필요를 다루면 쓴다 ("장례 치를 돈이 없어요" → "장제급여", "사망일시금"). 지역 이름이나 "지원", "혜택"처럼 뜻이 넓은 말만 쓰지 않고, 이름이 확실하지 않으면 쓰지 않는다. topic이 null이면 빈 목록
 
 그다음 조건을 적는다. 각 조건 칸에는 이번 말에서 새로 알게 되거나 바뀐 사실만 {"value": 값, "quote": 근거}로 넣고, 없으면 null을 넣는다. quote는 이번 말에 있는 글자를 그대로 옮긴다. 칸마다 이번 말에 해당하는 내용이 있는지 하나씩 확인한다.
 
 - target: 혜택을 받을 사람. me(본인) parent(부모, 배우자의 부모) child(자녀) spouse(배우자) family(조부모·형제 등 다른 가족). 다른 사람의 이야기를 꺼내면 반드시 채운다. 여러 사람이 나오면 혜택을 찾아 달라고 한 사람이다.
 - 나머지 조건은 모두 target의 사실이다. 말하는 사람이나 다른 가족, 친구의 사실은 넣지 않는다. household와 earnings만 target이 사는 집 전체의 이야기다. 따로 사는 사람은 세지 않고 그 소득도 넣지 않는다.
-- region: 사는 곳을 말한 그대로 ("대구 수성구")
-- age: {"low": 작은 나이, "high": 큰 나이}. 52살은 52와 52, 50대는 50과 59
+- region: 사는 곳의 정식 행정구역. sido는 시·도, sigungu는 시·군·구 이름 전체 ("성남시", "수성구"). 동네나 신도시 이름으로 말하면 그곳이 속한 시·군·구로 바꾼다. 구가 있는 시는 시까지만 적는다 ("성남시 분당구" → "성남시"). 시·도만 말했거나 세종이면 sigungu는 빈 글자. 같은 이름이 여러 시·도에 있고 이번 말과 아는 조건으로 가릴 수 없으면 sido를 "모름"으로 하고 sigungu에 말한 이름을 적는다
+- age: 나이로 말하면 low와 high에 적고 born은 0. 52살은 52와 52, 50대는 50과 59. 태어난 해로 말하면 born에 네 자리 연도를 적고 low와 high는 0. 나이를 계산하지 않는다
 - household: 함께 사는 사람이 target까지 넣어 모두 몇 명인지. "엄마랑 둘이 살아요"는 2, "저랑 남편, 아이 하나"는 3. 몇 명인지 말하지 않았으면 null이다. 아이 수만 말한 것도 null
 - earnings: 그 집에서 지금 버는 돈을 사람마다 하나씩. amount는 만원 단위 금액, per는 다달이면 month, 한 해면 year. "월 250 벌어요"는 [{"amount": 250, "per": "month"}], "저 200, 남편은 연봉 6000이요"는 [{"amount": 200, "per": "month"}, {"amount": 6000, "per": "year"}], "연금 80만원씩 나와요"는 [{"amount": 80, "per": "month"}]
   - 더하거나 나누지 않고 말한 금액을 만원 단위로만 바꾼다. 2,500,000원은 250이다. "200에서 250쯤"처럼 범위로 말하면 큰 금액 하나만 적는다
@@ -46,8 +51,13 @@ PROMPT = """너는 복지 혜택 챗봇에서 사용자의 말을 조건으로 �
 - single_parent: 혼자 아이를 키움, 한부모
 - multicultural: 다문화가족
 - defector: 북한이탈주민
-- remove: 사용자가 빼 달라고 한 조건 이름들. 없으면 빈 목록
-- intent: [화면의 혜택]이 있고 그 혜택의 신청 방법·서류·금액을 물으면 detail, 인사나 복지와 무관한 말이면 other, 그 밖에는 모두 search
+- remove: 사용자가 빼 달라고 한 조건 이름들. 찾던 것이 이제 필요 없다고 하면 topic. 없으면 빈 목록
+- intent: 이번 말의 종류
+  - detail: [화면의 혜택]이 있고, 그 혜택에 대해 묻는다 (신청 방법, 서류, 금액, 기한, 대상, 문의처)
+  - more: [화면의 혜택]이 있고, 그것 말고 다른 것을 더 보여 달라고만 했다. 새로 찾는 것을 말했으면 search
+  - skip: [직전 질문]에 모른다거나 답하기 싫다고 했다. 또는 물은 것 대신 다른 상황을 답으로 말했다. 왜 묻는지, 무슨 뜻인지 되물은 것은 search
+  - other: 인사나 복지와 무관한 말
+  - search: 그 밖의 모두
 
 규칙
 - 짐작하지 않는다. 혼자 산다고 집이 없는 것은 아니고, 집 문제를 묻는다고 무주택인 것도 아니다. 대학생이라고 해서 나이를 넣지 않는다.
@@ -72,46 +82,63 @@ def _fact(value: dict) -> dict:
 
 
 _NUMBER = {"type": "integer"}
-FACTS = {"region": {"type": "string"}, "age": _object({"low": _NUMBER, "high": _NUMBER}),
+FACTS = {"region": _object({"sido": {"type": "string", "enum": [*SIDO_ALIASES, "모름"]}, "sigungu": {"type": "string"}}),
+         "age": _object({"born": _NUMBER, "low": _NUMBER, "high": _NUMBER}),
          "household": _NUMBER, "income": _NUMBER,      # 이 차례로 상태에 넣는다. 한 말에 비율과 금액이 다 있으면 뒤의 금액으로 계산한 것이 이긴다
          "earnings": {"type": "array", "items": _object({"amount": _NUMBER, "per": {"type": "string", "enum": ["month", "year"]}})},
          **{name: {"type": "boolean"} for name in conditions.STATUS}}
-# 찾는 것을 따로 말하지 않아도 상황 자체가 찾는 것인 경우
-SITUATION_TOPICS = {"job_seeking": "취업", "pregnant": "임신", "newborn": "출산", "pre_founder": "창업"}
+REMOVABLE = [*FACTS, "topic"]
+
+
+def _or_null(value: dict) -> dict:
+    return {"anyOf": [value, {"type": "null"}]}
+
+
 SCHEMA = _object({
-    "topic": {"type": "string"},
+    "topic": _or_null({"type": "string"}),
+    "topic_from": _or_null({"type": "string", "enum": list(conditions.STATUS)}),
+    "need": _or_null({"type": "string"}),
+    "life": {"type": "string", "enum": [*conditions.LIVES, "none"]},
     "terms": {"type": "array", "items": {"type": "string"}},
     "names": {"type": "array", "items": {"type": "string"}},
     "target": _fact({"type": "string", "enum": list(conditions.TARGETS)}),
     **{name: _fact(value) for name, value in FACTS.items()},
-    "remove": {"type": "array", "items": {"type": "string", "enum": list(FACTS)}},
-    "intent": {"type": "string", "enum": ["search", "detail", "other"]},
+    "remove": {"type": "array", "items": {"type": "string", "enum": REMOVABLE}},
+    "intent": {"type": "string", "enum": ["search", "detail", "more", "skip", "other"]},
 })
 
 
 @dataclass(frozen=True)
 class Update:
     state: dict
-    intent: str = "search"         # search, detail, other, unclear(AI의 답을 읽지 못함)
+    intent: str = "search"         # search, detail, more, other, unclear(AI의 답을 읽지 못함)
     dropped: list[str] = field(default_factory=list)      # 근거가 없거나 값이 틀려 버린 조건
     tokens: int = 0
     place: str = ""                # 사는 곳이라고 말했지만 어디인지 찾지 못한 이름
+    skip: bool = False             # 직전 질문을 넘기고 싶어 한다
+    removed: list[str] = field(default_factory=list)      # 빼 달라고 한 것
 
 
 def _squash(text: str) -> str:
     return re.sub(r"\s+", "", text)
 
 
-def resolve_region(index, text: str, state: dict) -> list[str] | None:
-    """말한 지역을 [시·도, 시·군·구]로 바꾼다. '중구'처럼 여러 곳에 있으면 이미 아는 시·도 안에서만 찾는다."""
-    sido, places = index.places_in(text)
-    if sido:
-        places = {p for p in places if p[0] in sido}
-    elif len(places) > 1 and state["region"]:
-        places = {p for p in places if p[0] == state["region"][0]}
-    if len(places) == 1:
-        return list(places.pop())
-    return [sido.pop(), ""] if len(sido) == 1 and not places else None
+def resolve_region(index, value) -> list[str] | None:
+    """AI가 적은 시·도와 시·군·구가 목록에 있으면 [시·도, 시·군·구]. 없으면 짐작하지 않는다."""
+    if not isinstance(value, dict) or not isinstance(value.get("sigungu"), str):
+        return None
+    sido, sigungu = SIDO_ALIASES.get(value.get("sido")), value["sigungu"].strip()
+    return [sido, sigungu] if sido and (not sigungu or (sido, sigungu) in index.cities) else None
+
+
+def _age(value) -> list | None:
+    """[작은 나이, 큰 나이]. 태어난 해로 말했으면 생일이 지났는지 몰라 두 나이가 된다."""
+    if not isinstance(value, dict):
+        return value
+    if type(born := value.get("born")) is int and born:
+        age = income.today().year - born
+        return [max(age - 1, 0), age]
+    return [value.get("low"), value.get("high")]
 
 
 def _monthly(value) -> int | None:
@@ -125,9 +152,9 @@ def _monthly(value) -> int | None:
 def _with_fact(index, state: dict, name: str, value) -> dict | None:
     """조건 하나를 더한 상태. 쓸 수 없는 값이면 None."""
     if name == "region":
-        value = resolve_region(index, value, state) if isinstance(value, str) else None
-    if name == "age" and isinstance(value, dict):
-        value = [value.get("low"), value.get("high")]
+        value = resolve_region(index, value)
+    if name == "age":
+        value = _age(value)
     if name == "earnings":
         value = _monthly(value)
     if name in ("region", "age", "household", "earnings", "income"):
@@ -146,8 +173,11 @@ def _with_fact(index, state: dict, name: str, value) -> dict | None:
 
 def _change_target(state: dict, target: str) -> dict:
     """대상을 바꾸면 지역과 찾는 내용만 남긴다."""
-    return conditions.clean_state({"target": target, "region": state["region"], "topic": state["topic"],
-                                   "terms": state["terms"], "names": state["names"]})
+    return conditions.clean_state({"target": target, **{name: state[name] for name in ("region", "topic", "terms", "names", "life")}})
+
+
+def _without_topic(state: dict) -> dict:
+    return {**state, "topic": "", "terms": [], "names": [], "need": "", "life": "", "topic_from": ""}
 
 
 def without(state: dict, name: str) -> dict:
@@ -160,8 +190,8 @@ def without(state: dict, name: str) -> dict:
         state = {**state, "income": None}
     if name == "household":
         return conditions.clean_state({**state, "household": None})
-    if state["status"].get(name) and state["topic"] == SITUATION_TOPICS.get(name):      # 상황에서 만든 주제는 그 상황과 함께 지운다
-        state = {**state, "topic": "", "terms": [], "names": [], "need": ""}
+    if state["topic_from"] == name:             # 상황에서 나온 주제는 그 상황과 함께 지운다
+        state = _without_topic(state)
     return conditions.clean_state({**state, "status": {k: v for k, v in state["status"].items() if k != name}})
 
 
@@ -169,9 +199,13 @@ def _list(value) -> list:
     return value if isinstance(value, list) else []
 
 
+def _numbers(text: str) -> set[str]:
+    return set(re.findall(r"\d+", text))
+
+
 def parse(index, message: str, state: dict, asked: str | None, chat, shown: bool = False) -> Update:
     """AI로 읽는다. chat은 (messages, max_tokens=..., schema=...) → (글, 토큰, 모델). AI를 못 쓰면 LLMUnavailable이 그대로 나간다."""
-    known = {k: state[k] for k in ("target", "region", "age", "household", "earnings", "status", "topic")} | {"income": state["percent"]}
+    known = {k: state[k] for k in ("target", "region", "age", "household", "earnings", "status", "topic", "need")} | {"income": state["percent"]}
     context = (f"[지금까지 아는 조건] {json.dumps(known, ensure_ascii=False)}\n[직전 질문] {ASKED.get(asked, '없음')}\n"
                f"[화면의 혜택] {'있음' if shown else '없음'}")
     text, tokens, _ = chat([{"role": "system", "content": PROMPT + "\n\n" + context}, {"role": "user", "content": message}],
@@ -180,10 +214,9 @@ def parse(index, message: str, state: dict, asked: str | None, chat, shown: bool
         reply = llm.read_json(text)
     except ValueError:
         return Update(state, "unclear", tokens=tokens)
-    if reply.get("intent") == "detail" and shown:
-        return Update(state, "detail", tokens=tokens)
 
-    said = _squash(message)
+    said, intent = _squash(message), reply.get("intent")
+    asks_about_cards = intent == "detail" and shown
 
     def supported(name: str, entry) -> bool:
         """근거로 든 말이 메시지에 있는가? 방금 물은 것에 대한 답은 메시지 전체가 근거다."""
@@ -195,33 +228,34 @@ def parse(index, message: str, state: dict, asked: str | None, chat, shown: bool
     if isinstance(target, dict) and isinstance(target.get("value"), str) and target["value"] in conditions.TARGETS and supported("target", target):
         if target["value"] != state["target"]:
             new = _change_target(state, target["value"])
-    for name in _list(reply.get("remove")):
-        if isinstance(name, str):
-            new = without(new, name)
+    removed = [name for name in _list(reply.get("remove")) if name in REMOVABLE]
+    for name in removed:
+        new = _without_topic(new) if name == "topic" else without(new, name)
     for name in FACTS:
         entry = reply.get(name)
         if not isinstance(entry, dict):
             continue
         changed = _with_fact(index, new, name, entry.get("value")) if supported(name, entry) else None
-        if name == "region" and changed is None and supported(name, entry) and isinstance(entry.get("value"), str):
-            place = entry["value"].strip()[:conditions.MAX_WORD]
+        if name == "region" and changed is None and supported(name, entry) and isinstance(where := entry.get("value"), dict):
+            place = str(where.get("sigungu") or where.get("sido") or "").strip()[:conditions.MAX_WORD]
         if changed is None:
             dropped.append(name)
         else:
             new, heard[name] = changed, entry.get("value")
     if "income" in heard and "earnings" in heard and new["income"] is None:      # 가족 수를 몰라 금액을 쓸 수 없으면 함께 말한 비율을 쓴다
         new = _with_fact(index, new, "income", heard["income"])
-    if conditions.contradicts(state, new):
-        new = {**new, "need": ""}
-    if any(new["topic"] == made and state["status"].get(name) and not new["status"].get(name) for name, made in SITUATION_TOPICS.items()):
-        new = {**new, "topic": "", "terms": [], "names": [], "need": ""}      # "임신은 아니에요"라고 고쳤으면 임신 혜택을 찾지 않는다
-    topic = reply.get("topic")
-    if isinstance(topic, str) and topic.strip(" .") not in ("", "없음"):
-        new = {**new, "topic": topic, "terms": _list(reply.get("terms")), "names": _list(reply.get("names")), "need": message}
-    elif not new["topic"]:
-        found = [topic for name, topic in SITUATION_TOPICS.items() if new["status"].get(name)]
-        new = {**new, "topic": found[0], "need": message} if found else new
+    if new["topic_from"] and not new["status"].get(new["topic_from"]):
+        new = _without_topic(new)
+
+    if not asks_about_cards:                     # 화면의 혜택을 묻는 말은 새로 찾는 말이 아니다
+        topic, need, source = (reply.get(name) for name in ("topic", "need", "topic_from"))
+        if isinstance(topic, str) and topic.strip():
+            new = {**new, "topic": topic, "terms": _list(reply.get("terms")), "names": _list(reply.get("names")), "need": message, "life": reply.get("life"),
+                   "topic_from": source if isinstance(source, str) and new["status"].get(source) else ""}
+        if new["topic"] and isinstance(need, str) and need.strip() and _numbers(need) <= _numbers(message + state["need"]):
+            new = {**new, "need": need}
     new = conditions.clean_state(new)
-    if reply.get("intent") == "other" and new == state:
-        return Update(state, "other", tokens=tokens)
-    return Update(new, "search", dropped, tokens, place)
+    if {**new, "need": ""} == {**state, "need": ""}:      # 조건도 찾는 것도 그대로다
+        if intent == "other" or (intent == "more" and shown):
+            return Update(state, intent, tokens=tokens)
+    return Update(new, "detail" if asks_about_cards else "search", dropped, tokens, place, intent == "skip" and bool(asked), removed)

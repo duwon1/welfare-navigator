@@ -6,8 +6,6 @@
 - unknown  자료만으로 알 수 없다 (화면에 '확인 필요'로 보여 주고 빼지 않는다)
 - mismatch 맞지 않는다 (목록에서 뺀다)
 """
-import re
-
 import income
 from gov import LOCAL_TYPES, SIDO_ALIASES, SIDO_TYPES
 
@@ -47,8 +45,7 @@ INCOME_CODES = ["JA0201", "JA0202", "JA0203", "JA0204", "JA0205"]
 QUESTION_FIELDS = {"topic", "region", "age", "work", "birth", "single_household", "no_house", "many_children", "household", "earnings"}
 MAX_HOUSEHOLD, MAX_EARNINGS, MAX_PERCENT = 20, 100_000, 1000      # 명, 한 달에 만원, 기준 중위소득의 %
 MAX_TOPIC, MAX_TERMS, MAX_NAMES, MAX_WORD, MAX_NEED = 100, 3, 5, 20, 300
-_CHILD_RE = re.compile(r"양육|어린이집|유치원|아이\s*돌봄|기저귀|분유|아동수당|부모급여")
-_BIRTH_RE = re.compile(r"임신|임산부|출산|출생|태어|신생아|육아|보육|영아|아기|산모|난임")
+LIVES = ("birth", "child")                # 찾는 도움이 임신·출산 이야기인가, 아이를 키우는 이야기인가 (AI가 읽는다)
 
 
 def _is_int(value, low: int, high: int) -> bool:
@@ -90,7 +87,9 @@ def clean_state(raw: object) -> dict:
         "topic": topic.strip()[:MAX_TOPIC] if isinstance(topic, str) else "",
         "terms": [t[:MAX_WORD] for t in _strings(raw.get("terms"))[:MAX_TERMS]],
         "names": [n[:MAX_WORD] for n in _strings(raw.get("names"))[:MAX_NAMES]],
-        "need": raw["need"].strip()[:MAX_NEED] if isinstance(raw.get("need"), str) else "",      # 찾는 것을 말한 그대로
+        "need": raw["need"].strip()[:MAX_NEED] if isinstance(raw.get("need"), str) else "",      # 찾는 도움과 까닭 (AI가 쓴 한 문장)
+        "life": raw["life"] if isinstance(raw.get("life"), str) and raw["life"] in LIVES else "",
+        "topic_from": raw["topic_from"] if isinstance(raw.get("topic_from"), str) and raw["topic_from"] in STATUS else "",      # 주제가 상황에서 나왔으면 그 상황
         "skipped": [s for s in dict.fromkeys(_strings(raw.get("skipped"))) if s in QUESTION_FIELDS],
         "asked": raw["asked"] if _is_int(raw.get("asked"), 0, 100) else 0,
     }
@@ -105,26 +104,14 @@ def statuses(state: dict) -> dict[str, bool]:
     return {**state["status"], **({"single_household": state["household"] == 1} if state["household"] else {})}
 
 
-def contradicts(before: dict, after: dict) -> bool:
-    """알던 조건을 바꾸거나 지웠는가? 그러면 앞에서 한 말에 옛 조건이 들어 있을 수 있다. 새로 더하거나 더 자세해진 것은 괜찮다.
-    화면의 chat.js 에도 같은 규칙이 있다."""
-    region, new_region, age, new_age = before["region"], after["region"], before["age"], after["age"]
-    return bool(before["target"] != after["target"]
-                or (region and (not new_region or region[0] != new_region[0] or (region[1] and region[1] != new_region[1])))
-                or (age and (not new_age or new_age[0] < age[0] or new_age[1] > age[1]))
-                or any(before[name] is not None and before[name] != after[name] for name in ("household", "earnings", "income"))
-                or any(statuses(after).get(name) != yes for name, yes in statuses(before).items()))
-
-
 def about_child(state: dict) -> bool:
     """아이를 낳거나 키우는 이야기인가? 부모와 아이의 혜택이 섞이므로 이때는 나이로 빼지 않는다."""
-    return about_birth(state) or bool(_CHILD_RE.search(" ".join([state["topic"], *state["terms"]])))
+    return about_birth(state) or state["life"] == "child"
 
 
 def about_birth(state: dict) -> bool:
     """임신이나 출산 이야기인가? 임신 중인지, 출산했는지 물어볼 만하다."""
-    return (state["status"].get("pregnant") is True or state["status"].get("newborn") is True
-            or bool(_BIRTH_RE.search(" ".join([state["topic"], *state["terms"]]))))
+    return state["life"] == "birth" or state["status"].get("pregnant") is True or state["status"].get("newborn") is True
 
 
 def judge_age(item: dict, state: dict) -> str:

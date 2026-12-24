@@ -3,7 +3,7 @@
 const $ = id => document.getElementById(id);
 const CONFIG = JSON.parse($('config').textContent);      // 대상, 조건 이름 (서버가 넣어 준다)
 const messagesEl = $('messages'), resultsEl = $('results'), input = $('input'), sendBtn = $('send'), statusEl = $('status');
-const EMPTY = { target: 'me', region: null, age: null, status: {}, household: null, earnings: null, income: null, percent: null, topic: '', terms: [], names: [], need: '', skipped: [], asked: 0 };
+const EMPTY = { target: 'me', region: null, age: null, status: {}, household: null, earnings: null, income: null, percent: null, topic: '', terms: [], names: [], need: '', life: '', topic_from: '', skipped: [], asked: 0 };
 const INCOME = ['50% 이하', '51~75%', '76~100%', '101~200%', '200% 초과'];
 const ERROR_TEXT = '문제가 생겼어요. 잠시 후 다시 시도해 주세요.';
 const TOO_MANY_TEXT = '요청이 너무 많아요. 잠시 후 다시 시도해 주세요.';
@@ -32,23 +32,13 @@ function icon(name, size = 20) {
 }
 const merge = (base, change) => ({ ...base, ...change, status: { ...base.status, ...(change.status || {}) } });
 function without(base, field) {
-  const next = { ...base, status: { ...base.status }, asked: 0 };
+  const next = { ...base, status: { ...base.status }, skipped: [...base.skipped, CONFIG.fields[field] || field], asked: 0 };      // 지운 조건은 다시 묻지 않는다
   if (field in next.status) delete next.status[field]; else next[field] = null;
   /* understand.py 의 without 과 같은 규칙이다 */
   if (field === 'earnings' || field === 'income') next.earnings = next.income = next.percent = null;
   if (['household', 'single_household'].includes(field) && (base.percent === null || base.earnings !== null)) next.income = next.percent = null;      // 가족 수에 맞춘 구간. 말한 비율은 남긴다
-  if (base.status[field] && base.topic === CONFIG.situations[field]) Object.assign(next, { topic: '', terms: [], names: [], need: '' });      // 상황에서 만든 주제
+  if (base.topic_from === field) Object.assign(next, { topic: '', terms: [], names: [], need: '', life: '', topic_from: '' });      // 상황에서 나온 주제
   return next;
-}
-const statuses = s => ({ ...s.status, ...(s.household ? { single_household: s.household === 1 } : {}) });      // 가족 수를 알면 혼자 사는지도 안다
-/* 알던 조건을 바꾸거나 지웠는가? 그러면 앞에서 한 말(need)에 옛 조건이 들어 있을 수 있어 버린다. conditions.py 의 contradicts 와 같은 규칙이다 */
-function contradicts(before, after) {
-  const { region, age } = before, r = after.region, a = after.age;
-  return before.target !== after.target
-    || !!region && (!r || region[0] !== r[0] || !!region[1] && region[1] !== r[1])
-    || !!age && (!a || a[0] < age[0] || a[1] > age[1])
-    || ['household', 'earnings', 'income'].some(name => before[name] !== null && before[name] !== after[name])
-    || Object.entries(statuses(before)).some(([name, yes]) => statuses(after)[name] !== yes);
 }
 const ageText = ([low, high]) => low === high ? `${low}세` : high >= 120 ? `${low}세 이상` : low === 0 ? `${high}세 이하` : `${low}~${high}세`;
 
@@ -74,7 +64,7 @@ function drawBar() {
 }
 $('target').addEventListener('change', e => {
   const target = e.target.value;
-  ask({ state: { ...EMPTY, target, region: state.region, topic: state.topic, terms: state.terms, names: state.names } }, `${CONFIG.targets[target]}의 혜택 찾기`);
+  ask({ state: { ...EMPTY, target, region: state.region, topic: state.topic, terms: state.terms, names: state.names, life: state.life } }, `${CONFIG.targets[target]}의 혜택 찾기`);
 });
 /* 닫힌 선택 칸에서 화살표를 누르면 윈도는 바로 다음 것을 고른다. 고르기도 전에 찾지 않게 목록부터 연다 */
 $('target').addEventListener('keydown', e => {
@@ -237,7 +227,7 @@ function showAnswer(data, changed) {
     wrap.append(box);
   }
   if (picksOf(data).length || data.others.length) showResult(makeResult(data), wrap);
-  else if (changed && current) { current.home.append(current.node); current = null; resultsEl.replaceChildren(); place(); }      // 지난 조건의 결과를 남기지 않는다
+  else if (changed && current && !data.keep) { current.home.append(current.node); current = null; resultsEl.replaceChildren(); place(); }      // 지난 조건의 결과를 남기지 않는다
   return wrap;
 }
 /* 실패를 알리고, 다시 해 볼 만하면 버튼을 준다 */
@@ -284,7 +274,6 @@ async function request(body) {
 /* body: {message} 또는 {state}. say: 사용자가 한 말이나 누른 것. mine: 다시 시도할 때 이미 화면에 있는 말 */
 async function ask(body, say, mine) {
   if (busy) { drawBar(); return; }
-  if (body.state && contradicts(state, body.state)) body = { state: { ...body.state, need: '' } };
   started = true;
   mine = mine || addMessage('user', say);
   place();
@@ -296,7 +285,7 @@ async function ask(body, say, mine) {
     drawBar(); toBottom();
     return;
   }
-  const waiting = !data.question && JSON.stringify(state) === JSON.stringify(data.state);      // 되묻기나 "고마워요": 앞의 질문은 아직 답을 기다린다
+  const waiting = data.keep || !data.question && JSON.stringify(state) === JSON.stringify(data.state);      // 화면의 혜택을 묻는 말, 되묻기, "고마워요": 앞의 질문은 아직 답을 기다린다
   document.querySelectorAll('.answers').forEach(b => { if (!waiting || b.querySelector('.retry')) b.remove(); });      // 지난 질문의 버튼은 없앤다
   const facts = s => JSON.stringify([s.target, s.region, s.age, s.status, s.household, s.earnings, s.income, s.topic]);
   const changed = facts(state) !== facts(data.state);

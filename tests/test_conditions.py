@@ -32,9 +32,13 @@ class AgeTests(unittest.TestCase):
     def test_birth_topic_never_excludes_by_age(self):
         baby = item(age=[0, 1], flags=["JA0303"])
         self.assertEqual(conditions.judge(baby, state(age=[35, 35]))["age"], "mismatch")
-        for birth in (state(age=[35, 35], topic="아기가 태어났어요"), state(age=[35, 35], terms=["보육료"]),
+        for birth in (state(age=[35, 35], life="birth"), state(age=[35, 35], life="child"),
                       state(age=[35, 35], status={"newborn": True}), state(age=[35, 35], status={"pregnant": True})):
             self.assertEqual(conditions.judge(baby, birth)["age"], "unknown")
+
+
+    def test_asking_about_pregnancy_needs_a_birth_story(self):
+        self.assertEqual([conditions.about_birth(state(**v)) for v in ({"life": "birth"}, {"status": {"pregnant": True}}, {"life": "child"}, {})], [True, True, False, False])
 
 
 class StatusTests(unittest.TestCase):
@@ -117,17 +121,6 @@ class FamilyTests(unittest.TestCase):
                 self.assertEqual(conditions.household_size(state(**values)), expected)
 
 
-class ChildTests(unittest.TestCase):
-    def test_parents_age_does_not_hide_benefits_for_the_child(self):
-        for topic in ("양육비", "아이 돌봄", "어린이집", "유치원비", "기저귀 값", "분유", "아동수당", "부모급여", "출산"):
-            with self.subTest(topic=topic):
-                self.assertEqual(conditions.judge(item(age=[0, 7]), state(topic=topic, age=[35, 35])), {"age": "unknown"})
-        self.assertEqual(conditions.judge(item(age=[0, 7]), state(topic="월세", age=[35, 35])), {"age": "mismatch"})
-
-    def test_asking_about_pregnancy_needs_a_birth_topic(self):
-        self.assertEqual([conditions.about_birth(state(topic=t)) for t in ("임신 검진", "유치원비", "아동수당")], [True, False, False])
-
-
 class RegionTests(unittest.TestCase):
     def test_regions(self):
         bucheon, sungdong = ("경기도 부천시", "시군구"), ("서울특별시 성동구", "시군구")
@@ -151,41 +144,15 @@ class RegionTests(unittest.TestCase):
                 self.assertEqual(conditions.judge(institution, state(region=mine)), {"region": expected})
 
 
-class ContradictTests(unittest.TestCase):
-    """처음에 한 말이 지금 조건과 어긋나게 됐는가?"""
-    BEFORE = dict(region=["경기도", "부천시"], age=[28, 28], income=2, status={"job_seeking": True})
-
-    def test_changing_or_removing_what_was_known(self):
-        before = state(**self.BEFORE)
-        for change in ({"target": "parent"}, {"region": ["서울특별시", ""]}, {"region": ["경기도", "수원시"]}, {"region": ["경기도", ""]}, {"region": None},
-                       {"age": [45, 45]}, {"age": [20, 29]}, {"age": None}, {"income": 3}, {"income": None}, {"status": {}}, {"status": {"job_seeking": False}}):
-            with self.subTest(change=change):
-                self.assertTrue(conditions.contradicts(before, state(**{**self.BEFORE, **change})))
-
-    def test_changing_family_size_or_earnings(self):
-        money = dict(household=2, earnings=250)
-        for change in ({"household": 3}, {"household": None}, {"earnings": 260}, {"earnings": None}):
-            with self.subTest(change=change):
-                self.assertTrue(conditions.contradicts(state(**money), state(**{**money, **change})))
-        self.assertFalse(conditions.contradicts(state(earnings=0), state(earnings=0, household=2)))      # 새로 알게 된 것은 괜찮다
-        alone = state(status={"single_household": True})
-        self.assertEqual([conditions.contradicts(alone, state(household=n)) for n in (1, 2)], [False, True])
-
-    def test_adding_or_narrowing_is_fine(self):
-        self.assertFalse(conditions.contradicts(state(), state(**self.BEFORE)))
-        self.assertFalse(conditions.contradicts(state(region=["경기도", ""], age=[20, 29]), state(region=["경기도", "부천시"], age=[28, 28])))
-        self.assertFalse(conditions.contradicts(state(**self.BEFORE), state(**{**self.BEFORE, "status": {"job_seeking": True, "no_house": True}}, topic="월세")))
-
-
 class CleanStateTests(unittest.TestCase):
-    EMPTY = {"target": "me", "region": None, "age": None, "status": {}, "household": None, "earnings": None, "income": None, "percent": None, "topic": "", "terms": [], "names": [], "need": "",
+    EMPTY = {"target": "me", "region": None, "age": None, "status": {}, "household": None, "earnings": None, "income": None, "percent": None, "topic": "", "terms": [], "names": [], "need": "", "life": "", "topic_from": "",
              "skipped": [], "asked": 0}
 
     def test_garbage_becomes_empty_state(self):
         for raw in (None, [], "x", 3, {}, {"age": [-5, 999]}, {"age": [40, 20]}, {"age": [True, 3]}, {"age": ["1", "2"]},
                     {"status": {"hack": True, "job_seeking": "yes"}}, {"status": []}, {"region": ["화성", ""]},
                     {"region": "서울"}, {"income": 9}, {"income": True}, {"household": 0}, {"household": 21}, {"household": True}, {"household": "2"}, {"earnings": -1}, {"earnings": "250"}, {"percent": -1}, {"percent": 1001}, {"percent": "60"}, {"target": {}}, {"terms": [1, {}]},
-                    {"skipped": [[], "hack"]}, {"asked": -3}, {"topic": 5}):
+                    {"skipped": [[], "hack"]}, {"asked": -3}, {"topic": 5}, {"life": "cat"}, {"life": []}, {"topic_from": "hack"}, {"topic_from": {}}):
             with self.subTest(raw=raw):
                 self.assertEqual(conditions.clean_state(raw), self.EMPTY)
 
@@ -203,7 +170,7 @@ class CleanStateTests(unittest.TestCase):
 
     def test_good_values_are_kept(self):
         good = {"target": "parent", "region": ["경기도", "부천시"], "age": [70, 70], "status": {"no_house": False}, "household": 2, "earnings": None, "income": 1, "percent": None,
-                "topic": "의료비", "terms": ["진료비"], "names": ["의료급여"], "need": "병원비가 많이 나와요", "skipped": ["work"], "asked": 2}
+                "topic": "의료비", "terms": ["진료비"], "names": ["의료급여"], "need": "병원비가 많이 나와요", "life": "child", "topic_from": "no_house", "skipped": ["work"], "asked": 2}
         self.assertEqual(conditions.clean_state(good), good)
 
     def income_of(self, **values):

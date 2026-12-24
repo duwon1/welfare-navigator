@@ -80,45 +80,20 @@ class GovIndex:
 
         # 지방공기업·재단 등은 기관명에 지역이 들어 있다 (예: 인천도시공사) → 그 지역 사람에게만 해당
         # '부천시'는 '부천'으로 찾고, '중구'처럼 한 글자만 남는 이름은 그대로 찾는다
-        self._cities = {r for r in self._region if r[1]}
-        full = {city for _, city in self._cities if len(city) > 2}      # '영등포구미래교육재단'을 구미로 읽지 않게 온전한 이름부터 찾는다
-        bases = {city[:-1] if len(city) > 2 else city for _, city in self._cities}
+        self.cities = {r for r in self._region if r[1]}
+        full = {city for _, city in self.cities if len(city) > 2}      # '영등포구미래교육재단'을 구미로 읽지 않게 온전한 이름부터 찾는다
+        bases = {city[:-1] if len(city) > 2 else city for _, city in self.cities}
         places = sorted({p for p in full | bases | set(SIDO_ALIASES) if len(p) >= 2}, key=len, reverse=True)
         place_re = re.compile("|".join(map(re.escape, places)))
         for it in items:                          # 이름에 지역이 든 기관 (예: 경기도의료원 → 경기)
             known = next((p for name, p in ORG_PLACES.items() if name in it["org"]), None)
             it["places"] = [] if it["org_type"] in LOCAL_TYPES | SIDO_TYPES | NATIONAL_TYPES else known or sorted(set(place_re.findall(it["org"])))
 
-        self._place_words = {city for _, city in self._cities} | set(SIDO_NAMES) | {alias + end for alias in SIDO_ALIASES for end in "시도"}
+        self._place_words = {city for _, city in self.cities} | set(SIDO_NAMES) | {alias + end for alias in SIDO_ALIASES for end in "시도"}
 
         self.n = len(items)
         self.avgdl = sum(self.doc_len) / max(self.n, 1)
         self.idf = {g: math.log(1 + (self.n - len(p) + 0.5) / (len(p) + 0.5)) for g, p in self.postings.items()}
-
-    # ---------- 지역 ----------
-    def places_in(self, text: str) -> tuple[set[str], set[tuple[str, str]]]:
-        """말에 나온 (시·도들, (시·도, 시·군·구)들). 낱말의 앞에서부터 읽어, '해운대구' 속의 '대구'를 지역으로 보지 않는다."""
-        sido: set[str] = set()
-        found: set[tuple[str, str]] = set()
-        for word in _WORD.findall(text):
-            while word:
-                near = {(name, r) for r in self._cities if not sido or r[0] in sido for name in {r[1], r[1][:-1] if len(r[1]) > 2 else r[1]} if word.startswith(name)
-                        and (sido or SIDO_NAMES.get(name.removesuffix("시"), r[0]) == r[0])}      # '광주시'라고만 하면 경기도 광주시가 아니라 광주광역시로 본다
-                city = max((name for name, _ in near), key=len, default="")
-                province = max((name for name in SIDO_NAMES if word.startswith(name)), key=len, default="")
-                if city and (len(city) > len(province) or sido):
-                    cities = {r for name, r in near if name == city}
-                    if not found or len(cities) == 1:       # '포항 북구'의 북구처럼 여러 곳에 있는 이름은 앞의 시를 따른다
-                        found |= cities
-                    word = word[len(city):]
-                elif province:
-                    sido.add(SIDO_NAMES[province])
-                    word = word[len(province):]
-                    if word[:1] in ("시", "도") and not any(word.startswith(city[:2]) for place, city in self._cities if place in sido):      # '서울시', '경기도'
-                        word = word[1:]
-                else:
-                    break
-        return sido, found
 
     # ---------- 검색 ----------
     def scores(self, query: str) -> dict[int, tuple[float, float]]:

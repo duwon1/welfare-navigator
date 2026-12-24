@@ -227,14 +227,14 @@ class QuestionTests(unittest.TestCase):
 
     def test_a_child_is_not_asked_about_pregnancy(self):
         items = [item(f"출산 지원 {code} {i}", flags=[code]) for code in ("JA0302", "JA0303") for i in range(10)]
-        q = questions.choose(gov.GovIndex(items + FILLER), state(topic="출산", target="child"))
+        q = questions.choose(gov.GovIndex(items + FILLER), state(topic="출산", life="birth", target="child"))
         self.assertNotEqual(getattr(q, "field", None), "birth")
 
     def test_birth_question_only_when_relevant(self):
         items = [item(f"{word} 지원 {code} {i}", flags=[code]) for word in ("출산", "월세") for code in ("JA0302", "JA0303")
                  for i in range(10)]
         index = gov.GovIndex(items + FILLER)
-        self.assertEqual(questions.choose(index, state(topic="출산")).field, "birth")
+        self.assertEqual(questions.choose(index, state(topic="출산", life="birth")).field, "birth")
         self.assertIsNone(questions.choose(index, state(topic="월세")))
 
     def test_every_option_is_a_valid_state_change(self):

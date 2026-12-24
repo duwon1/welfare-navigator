@@ -2,7 +2,9 @@
 import json
 import sys
 import unittest
+from datetime import date
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -25,6 +27,10 @@ def fact(field, value, quote):
     return {"field": field, "value": value, "quote": quote}
 
 
+def place(sido, sigungu, quote):
+    return fact("region", {"sido": sido, "sigungu": sigungu}, quote)
+
+
 def money(*amounts):
     return [{"amount": amount, "per": per} for amount, per in amounts]
 
@@ -45,7 +51,7 @@ class ParseTests(unittest.TestCase):
 
     def test_conditions_are_read(self):
         update = self.parse("부천 사는 28살인데 월세가 부담돼요", {
-            "set": [fact("region", "부천", "부천 사는"), fact("age", [28, 28], "28살")], "topic": "월세", "terms": ["임차료"],
+            "set": [place("경기", "부천시", "부천 사는"), fact("age", [28, 28], "28살")], "topic": "월세", "terms": ["임차료"],
             "intent": "search"})
         self.assertEqual(update.state, state(region=BUCHEON, age=[28, 28], topic="월세", terms=["임차료"], need="부천 사는 28살인데 월세가 부담돼요"))
         self.assertEqual((update.intent, update.dropped, update.tokens), ("search", [], 70))
@@ -58,7 +64,7 @@ class ParseTests(unittest.TestCase):
 
     def test_unknown_field_or_value_is_dropped(self):
         update = self.parse("28살 화성 살아요", {"set": [fact("hack", True, "28살"), fact("age", [28, 999], "28살"),
-                                                     fact("region", "안드로메다", "화성"), fact("employee", "yes", "살아요"), "x", None]})
+                                                     place("모름", "안드로메다", "화성"), fact("employee", "yes", "살아요"), "x", None]})
         self.assertEqual(update.state, state())
 
     def test_correction_replaces_old_value(self):
@@ -148,15 +154,6 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(understand.without(state(status={"single_household": True}, income=2), "single_household"), state())      # 1명의 금액으로 고른 구간
         self.assertEqual(understand.without(state(status={"single_household": True}, percent=60), "single_household"), state(percent=60))
 
-    def test_a_topic_made_from_a_situation_goes_with_it(self):
-        pregnant = self.parse("임신 중이에요", {"set": [fact("pregnant", True, "임신 중")], "topic": "없음"}).state
-        self.assertEqual(pregnant["topic"], "임신")
-        self.assertEqual(self.parse("임신은 아니에요", {"set": [fact("pregnant", False, "아니에요")], "topic": "없음"}, pregnant).state["topic"], "")
-        born = self.parse("지난주에 낳았어요", {"set": [fact("pregnant", False, "낳았어요"), fact("newborn", True, "낳았어요")], "topic": "없음"}, pregnant).state
-        self.assertEqual(born["topic"], "출산")
-        self.assertEqual(understand.without(pregnant, "pregnant")["topic"], "")
-        self.assertEqual(understand.without({**pregnant, "topic": "월세"}, "pregnant")["topic"], "월세")      # 따로 말한 주제는 둔다
-
     def test_removing_income_leaves_nothing_behind(self):
         known = state(household=2, earnings=250, topic="월세")
         for name in ("earnings", "income"):
@@ -164,38 +161,11 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(understand.without(known, "household"), state(earnings=250, topic="월세"))
         self.assertEqual(understand.without(state(household=2, income=3), "household"), state())
 
-    def test_ambiguous_district_needs_a_city(self):
-        self.assertIsNone(self.parse("중구 살아요", {"set": [fact("region", "중구", "중구")]}).state["region"])
-        self.assertEqual(self.parse("부산 중구 살아요", {"set": [fact("region", "부산 중구", "부산 중구")]}).state["region"],
-                         ["부산광역시", "중구"])
-        self.assertEqual(self.parse("중구요", {"set": [fact("region", "중구", "중구")]}, state(region=["서울특별시", ""])).state["region"],
-                         ["서울특별시", "중구"])
-
     def test_terms_are_limited_to_three_and_go_with_the_topic(self):
         update = self.parse("회사에서 잘렸어요", {"topic": "해고", "terms": ["실직", "실업급여", "구직급여", "퇴직"]}, state(topic="월세", terms=["전세"]))
         self.assertEqual((update.state["topic"], update.state["terms"]), ("해고", ["실직", "실업급여", "구직급여"]))
         kept = self.parse("28살이요", {"set": [fact("age", [28, 28], "28살")], "topic": None, "terms": ["엉뚱"]}, state(topic="월세", terms=["전세"]))
         self.assertEqual((kept.state["topic"], kept.state["terms"]), ("월세", ["전세"]))
-
-    def test_scheme_names_follow_the_topic(self):
-        new = self.parse("장례 치를 돈이 없어요", {"topic": "장례비", "terms": [], "names": ["장제급여"]}).state
-        self.assertEqual(new["names"], ["장제급여"])
-        kept = self.parse("저는 40살이에요", {"topic": "없음", "names": ["엉뚱한 제도"]}, before=new).state
-        self.assertEqual(kept["names"], ["장제급여"])
-        self.assertEqual((new["need"], kept["need"]), ("장례 치를 돈이 없어요", "장례 치를 돈이 없어요"))      # 찾는 것이 바뀔 때만 바꾼다
-        moved = self.parse("서울로 이사했어요", {"topic": "없음", "region": {"value": "서울", "quote": "서울"}}, before={**new, "region": BUCHEON})
-        self.assertEqual((moved.state["region"][0], moved.state["topic"], moved.state["need"]), ("서울특별시", "장례비", ""))      # 옛 문장에 옛 조건이 들어 있을 수 있다
-        self.assertEqual(self.parse("어머니 거요", {"target": {"value": "parent", "quote": "어머니"}}, before=new).state["need"], "")
-        self.assertEqual(self.parse("어머니 거요", {"target": {"value": "parent", "quote": "어머니"}}, before=new).state["names"], ["장제급여"])
-
-    def test_detail_question_about_shown_cards_changes_nothing(self):
-        before = state(age=[28, 28], topic="월세")
-        update = self.parse("그건 어디서 신청해?", {"intent": "detail", "topic": "신청", "set": [fact("employee", True, "신청")]}, before, shown=True)
-        self.assertEqual((update.state, update.intent), (before, "detail"))
-
-    def test_detail_without_cards_is_a_search(self):
-        update = self.parse("국가유공자인데 틀니 지원이 궁금해요", {"intent": "detail", "topic": "틀니", "set": [fact("veteran", True, "국가유공자")]})
-        self.assertEqual((update.intent, update.state), ("search", state(topic="틀니", status={"veteran": True}, need="국가유공자인데 틀니 지원이 궁금해요")))
 
     def test_other_counts_only_when_nothing_was_said(self):
         self.assertEqual(self.parse("안녕하세요", {"intent": "other"}).intent, "other")
@@ -209,7 +179,7 @@ class ParseTests(unittest.TestCase):
     def test_every_condition_has_a_slot_in_the_schema(self):
         self.parse("안녕", {"intent": "other"})
         schema = self.options["schema"]
-        self.assertTrue(set(conditions.STATUS) | {"target", "region", "age", "household", "earnings", "income", "topic", "terms", "remove", "intent"} <= set(schema["properties"]))
+        self.assertTrue(set(conditions.STATUS) | {"target", "region", "age", "household", "earnings", "income", "topic", "topic_from", "need", "life", "terms", "remove", "intent"} <= set(schema["properties"]))
         self.assertEqual(set(schema["required"]), set(schema["properties"]))
         self.assertIs(schema["additionalProperties"], False)
 
@@ -220,17 +190,83 @@ class ParseTests(unittest.TestCase):
                 update = self.parse("부천 28살", reply, before)
                 self.assertEqual((update.state, update.intent), (before, "unclear"))
 
-    def test_none_word_is_not_a_topic(self):
-        for word in ("없음", "", " 없음. "):
-            self.assertEqual(self.parse("28살이요", {"topic": word, "set": [fact("age", [28, 28], "28살")]}, state(topic="월세")).state["topic"], "월세")
+    def test_scheme_names_follow_the_topic(self):
+        new = self.parse("장례 치를 돈이 없어요", {"topic": "장례비", "terms": [], "names": ["장제급여"]}).state
+        self.assertEqual(new["names"], ["장제급여"])
+        kept = self.parse("저는 40살이에요", {"topic": None, "names": ["엉뚱한 제도"]}, before=new).state
+        self.assertEqual((kept["names"], kept["topic"]), (["장제급여"], "장례비"))
+        self.assertEqual(self.parse("어머니 거요", {"target": {"value": "parent", "quote": "어머니"}}, before=new).state["names"], ["장제급여"])
 
-    def test_situation_itself_becomes_the_topic(self):
-        for name, topic in (("job_seeking", "취업"), ("pregnant", "임신"), ("newborn", "출산"), ("pre_founder", "창업")):
-            with self.subTest(name=name):
-                self.assertEqual(self.parse("그래요", {"topic": "없음", "set": [fact(name, True, "그래요")]}).state["topic"], topic)
-        kept = self.parse("구직 중이에요", {"topic": "없음", "set": [fact("job_seeking", True, "구직 중")]}, state(topic="월세"))
-        self.assertEqual(kept.state["topic"], "월세")
-        self.assertEqual(self.parse("직장인이에요", {"topic": "없음", "set": [fact("employee", True, "직장인")]}).state["topic"], "")
+    def test_the_need_is_one_sentence_written_by_the_ai(self):
+        said = "부천 사는 28살인데 월세가 50만원이라 부담돼요"
+        first = self.parse(said, {"topic": "월세", "need": "월세가 50만원이라 부담스럽다"}).state
+        self.assertEqual(first["need"], "월세가 50만원이라 부담스럽다")
+        more = self.parse("이번 달부터 실직해서요", {"topic": None, "need": "실직해서 월세 50만원이 부담스럽다"}, first).state
+        self.assertEqual((more["topic"], more["need"]), ("월세", "실직해서 월세 50만원이 부담스럽다"))
+        self.assertEqual(self.parse("서울로 이사했어요", {"topic": None, "set": [place("서울", "", "서울")]}, more).state["need"], more["need"])      # 조건은 들어 있지 않아 그대로 쓴다
+        for wrong in ("월세가 70만원이라 부담스럽다", None, 5, ""):      # 지어낸 숫자가 있거나 비었으면 한 말을 그대로 쓴다
+            with self.subTest(wrong=wrong):
+                self.assertEqual(self.parse(said, {"topic": "월세", "need": wrong}).state["need"], said)
+        self.assertEqual(self.parse("안녕하세요", {"topic": None, "need": "인사했다"}).state["need"], "")      # 찾는 것이 없으면 까닭도 없다
+
+    def test_a_topic_that_came_from_a_situation_goes_with_it(self):
+        pregnant = self.parse("임신 중이에요", {"set": [fact("pregnant", True, "임신 중")], "topic": "임신 지원", "topic_from": "pregnant", "life": "birth"}).state
+        self.assertEqual((pregnant["topic"], pregnant["topic_from"], pregnant["life"]), ("임신 지원", "pregnant", "birth"))
+        gone = self.parse("임신은 아니에요", {"set": [fact("pregnant", False, "아니에요")], "topic": None}, pregnant).state
+        self.assertEqual((gone["topic"], gone["need"], gone["life"], gone["topic_from"]), ("", "", "", ""))
+        self.assertEqual(understand.without(pregnant, "pregnant")["topic"], "")
+        said = {**pregnant, "topic_from": ""}              # 따로 말한 주제는 둔다
+        self.assertEqual(understand.without(said, "pregnant")["topic"], "임신 지원")
+        unheard = self.parse("월세요", {"topic": "월세", "topic_from": "pregnant"}).state
+        self.assertEqual(unheard["topic_from"], "")        # 그 상황을 듣지 못했으면 상황에서 나온 주제가 아니다
+
+    def test_what_is_looked_for_can_be_taken_back(self):
+        before = state(topic="월세", terms=["전세"], need="월세가 부담된다", age=[28, 28])
+        update = self.parse("월세는 이제 됐어요", {"topic": None, "remove": ["topic"]}, before)
+        self.assertEqual((update.state, update.removed), (state(age=[28, 28]), ["topic"]))
+
+    def test_whose_life_the_help_is_about(self):
+        for life, expected in (("birth", "birth"), ("child", "child"), ("none", ""), ("고양이", ""), (None, "")):
+            with self.subTest(life=life):
+                self.assertEqual(self.parse("교복비가 비싸요", {"topic": "교복비", "life": life}).state["life"], expected)
+        self.assertEqual(self.parse("28살이요", {"topic": None, "life": "none"}, state(topic="교복비", life="child")).state["life"], "child")      # 찾는 것이 그대로면 그대로다
+
+    def test_region_must_be_on_the_list(self):
+        """어느 시·군·구인지는 AI가 적고, 코드는 목록에 있는지만 본다. 시·도를 모르면 짐작하지 않고 되묻는다"""
+        for sido, sigungu, expected in (("경기", "부천시", BUCHEON), ("부산", "중구", ["부산광역시", "중구"]), ("서울", "", ["서울특별시", ""]),
+                                        ("모름", "중구", None), ("경기", "분당구", None), ("부산", "부천시", None), ("화성", "", None), ("서울", None, None)):
+            with self.subTest(sido=sido, sigungu=sigungu):
+                update = self.parse("거기 살아요", {"set": [place(sido, sigungu, "거기")]})
+                self.assertEqual((update.state["region"], update.place), (expected, "" if expected else sigungu or sido))
+        for broken in ("서울", None, 5, []):
+            self.assertIsNone(self.parse("거기 살아요", {"set": [fact("region", broken, "거기")]}).state["region"])
+
+    def test_age_from_the_birth_year_is_worked_out_by_code(self):
+        with mock.patch.object(understand.income, "today", return_value=date(2026, 12, 24)):
+            for born, low, high, expected in ((1985, 0, 0, [40, 41]), (2026, 0, 0, [0, 0]), (0, 28, 28, [28, 28]), (0, 50, 59, [50, 59]), (1800, 0, 0, None), (2030, 0, 0, None)):
+                with self.subTest(born=born):
+                    self.assertEqual(self.parse("그래요", {"set": [fact("age", {"born": born, "low": low, "high": high}, "그래요")]}).state["age"], expected)
+
+    def test_a_question_about_the_cards_keeps_what_was_said_with_it(self):
+        before = state(topic="월세")
+        update = self.parse("저 62살인데 이거 어디서 신청해요?", {"intent": "detail", "topic": "신청", "set": [fact("age", [62, 62], "62살")]}, before, shown=True)
+        self.assertEqual((update.state, update.intent), (state(topic="월세", age=[62, 62]), "detail"))      # 신청을 새로 찾는 것은 아니다
+
+    def test_detail_without_cards_is_a_search(self):
+        update = self.parse("국가유공자인데 틀니 지원이 궁금해요", {"intent": "detail", "topic": "틀니", "set": [fact("veteran", True, "국가유공자")]})
+        self.assertEqual((update.intent, update.state["topic"], update.state["status"]), ("search", "틀니", {"veteran": True}))
+
+    def test_asking_for_more_needs_cards_and_nothing_new(self):
+        before = state(topic="월세", need="월세가 부담된다")
+        more = {"intent": "more", "topic": None, "need": "월세 말고 더 보고 싶다"}
+        self.assertEqual((self.parse("이거 말고는요?", more, before, shown=True).intent, self.parse("이거 말고는요?", more, before, shown=True).state), ("more", before))
+        self.assertEqual(self.parse("이거 말고는요?", more, before).intent, "search")
+        self.assertEqual(self.parse("30살인데 더 없어요?", {**more, "set": [fact("age", [30, 30], "30살")]}, before, shown=True).intent, "search")
+
+    def test_passing_on_a_question(self):
+        self.assertTrue(self.parse("기억이 안 나요", {"intent": "skip"}, asked="age").skip)
+        self.assertFalse(self.parse("기억이 안 나요", {"intent": "skip"}).skip)      # 물은 것이 없으면 넘길 것도 없다
+        self.assertFalse(self.parse("나이는 왜 물어보세요?", {"intent": "search"}, asked="age").skip)
 
     def test_unavailable_ai_is_reported(self):
         with self.assertRaises(llm.LLMUnavailable):
