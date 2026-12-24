@@ -1,6 +1,6 @@
 """혜택 글 읽기 시험 채점. 채점 방법은 결과를 보기 전에 정했다.
 
-실행: python eval/score_read.py <results.json> <정답 폴더> <예전 코드 폴더>
+실행: python eval/score_read.py <results.json> <정답 폴더> <예전 코드 폴더> [practice|exam]
 정답 폴더에는 칸마다 AI 둘이 원문만 읽고 따로 적은 <칸>_1.json, <칸>_2.json 과, 갈린 것을 셋째가 정한 <칸>_3.json(있으면)이 있다.
 끝까지 갈린 것(either, unsure)은 맞고 틀림을 세지 않는다. 소득이 '몇 % 초과'만 적혔으면([150, null]) 읽지 않는 것이 맞다. 예전 코드는 낱말 규칙으로 읽던 버전이다.
 """
@@ -80,6 +80,7 @@ def region(judge, item: dict, key) -> str:
 
 def main() -> None:
     results, folder, old = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8")), Path(sys.argv[2]), old_rules(sys.argv[3])
+    results = results[sys.argv[4]] if len(sys.argv) > 4 else results
     raw = {it["id"]: {**it, "source": source} for name, source in reader.SOURCES for it in json.loads((reader.DATA / name).read_text(encoding="utf-8"))["items"]}
     cities = gov.cities(list(raw.values()))
 
@@ -89,7 +90,7 @@ def main() -> None:
         item = {**raw[i], "name": text, "summary": "", "target": "", "benefit": "", "deadline": ""}
         return facts.check(item, results["records"].get(i), cities)
 
-    for name in ("money", "period", "income", "area", "same"):
+    for name in results["samples"]:
         keys = {i: k for i, k in answers(folder, name).items() if i in results["texts"] and i in raw}
         rows, before = {}, {}
         for i, key in keys.items():
@@ -103,7 +104,7 @@ def main() -> None:
                 judge = lambda said: "맞음" if said == key else "끝났는데 놓침" if key else "열렸는데 끝났다고 함"
                 rows[i], before[i] = judge(closed), judge(bool(was and was["closed"]))
             elif name == "income":
-                want = key if isinstance(key, list) and None not in key else [0, facts.BASIC_LIMITS[key]] if key in facts.BASIC_LIMITS else None
+                want = (key if None not in key else None) if isinstance(key, list) else [0, facts.BASIC_LIMITS[key]] if key in facts.BASIC_LIMITS else None
                 judge = lambda said: "맞음" if said == want else "못 읽음" if said is None else "틀림"
                 rows[i], before[i] = judge(new["income"]), judge([0, was["income"]] if was and was["income"] else None)
             elif name == "area":

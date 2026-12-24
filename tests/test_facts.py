@@ -17,7 +17,7 @@ def money(quote="월 최대 20만원", won=200_000, kind="받는 돈", per="월"
 
 
 def check(**record):
-    return facts.check(ITEM, record, CITIES)
+    return facts.check(ITEM, {"same_for_all": True, **record}, CITIES)
 
 
 class FactTests(unittest.TestCase):
@@ -32,6 +32,10 @@ class FactTests(unittest.TestCase):
             with self.subTest(rows=rows):
                 self.assertIsNone(check(money=rows)["amount"])
 
+    def test_no_amount_when_the_ai_says_it_differs_by_person(self):
+        for said in (False, None, "true"):
+            self.assertIsNone(check(money=[money()], same_for_all=said)["amount"])
+
     def test_an_amount_must_be_written_in_the_text(self):
         for bad in (money("월 30만원", 300_000), money(won=300_000), money(quote=""), money(quote=None), money(won="200000"), money(won=True), money(per="주마다"), money("0", 0)):
             with self.subTest(bad=bad):
@@ -39,25 +43,27 @@ class FactTests(unittest.TestCase):
         for quote, won, shown in (("1억2천만원", 120_000_000, "1억 2,000만원"), ("1만5천원", 15_000, "15,000원"), ("월최대 20만원", 200_000, "20만원")):
             self.assertEqual(check(money=[money(quote, won)])["amount"]["value"], shown)
 
-    def test_the_last_day_is_kept_only_for_a_one_time_period(self):
-        period = lambda **v: check(period={"quote": "2026. 3. 3. ~ 3. 16.", "last_day": "2026-03-16", "repeat": "한 번", "stopped": False, **v})
+    def test_the_last_day_is_kept_unless_the_text_says_it_comes_again(self):
+        """해마다 다시 받는다는 말은 글에 있을 때만 믿는다"""
+        period = lambda **v: check(period={"quote": "2026. 3. 3. ~ 3. 16.", "last_day": "2026-03-16", "again": "", "stopped": False, **v})
         self.assertEqual((period()["last_day"], period()["stopped"]), ("2026-03-16", False))
-        self.assertEqual(period(repeat="모름")["last_day"], "2026-03-16")
-        for v in ({"repeat": "매년"}, {"repeat": "늘"}, {"repeat": "사람마다"}, {"last_day": "2026-02-30"}, {"last_day": "3월 16일"}, {"last_day": ""}, {"last_day": None}, {"quote": "2025년까지"}, {"last_day": "2025-03-16"}, {"last_day": "2026-05-16"}, {"quote": "3. 3. ~ 3. 16."}):
+        for made_up in ("매년 접수", "월", None, 5):
+            self.assertEqual(period(again=made_up)["last_day"], "2026-03-16")
+        for v in ({"again": "월세를 보탭니다"}, {"last_day": "2026-02-30"}, {"last_day": "3월 16일"}, {"last_day": ""}, {"last_day": None}, {"quote": "2025년까지"}, {"last_day": "2025-03-16"}, {"last_day": "2026-05-16"}, {"quote": "3. 3. ~ 3. 16."}):
             with self.subTest(v=v):
                 self.assertEqual(period(**v)["last_day"], "")
         for deadline, day in (("’26년 3월 16일까지", "2026-03-16"), ("20260301~20260316", "2026-03-16")):
-            self.assertEqual(facts.check({**ITEM, "deadline": deadline}, {"period": {"quote": deadline, "last_day": day, "repeat": "한 번", "stopped": False}}, CITIES)["last_day"], day)
+            self.assertEqual(facts.check({**ITEM, "deadline": deadline}, {"period": {"quote": deadline, "last_day": day, "again": "", "stopped": False}}, CITIES)["last_day"], day)
         self.assertTrue(period(stopped=True)["stopped"])
         self.assertFalse(period(stopped=True, quote="3")["stopped"])      # 한 글자는 근거가 되지 않는다
         self.assertFalse(period(stopped=True, quote="신규 신청 불가")["stopped"])
         self.assertFalse(period(stopped="true")["stopped"])
 
     def test_income_limits(self):
-        income = lambda **v: check(income={"quote": "중위소득 60% 초과 100% 이하", "basis": "중위소득", "over": 60, "up_to": 100, **v})["income"]
+        income = lambda **v: check(income={"quote": "중위소득 60% 초과 100% 이하", "basis": "중위소득", "over": 60, "up_to": 100, "for_all": True, **v})["income"]
         self.assertEqual(income(), [60, 100])
         self.assertEqual(income(over=0), [0, 100])
-        for v in ({"up_to": 80}, {"up_to": 0}, {"over": 100, "up_to": 60}, {"basis": "다른 기준"}, {"basis": "없음"}, {"basis": "여러 길"}, {"quote": "60% 100%"}, {"up_to": "100"}):
+        for v in ({"up_to": 80}, {"up_to": 0}, {"over": 100, "up_to": 60}, {"basis": "다른 기준"}, {"basis": "없음"}, {"basis": "수급자·차상위"}, {"for_all": False}, {"for_all": None}, {"quote": "60% 100%"}, {"up_to": "100"}):
             with self.subTest(v=v):
                 self.assertIsNone(income(**v))
         for basis, limit in (("생계급여", 32), ("의료급여", 40), ("주거급여", 48)):      # 급여의 비율은 AI에게 받지 않고 표에서 찾는다
@@ -78,7 +84,7 @@ class FactTests(unittest.TestCase):
 
     def test_strange_or_missing_records_say_nothing(self):
         for record in ({}, None, [], {"money": 1, "period": 2, "income": 3, "area": 4, "say": 5, "same": 6},
-                       {"money": [money(per=["월"])], "period": {"repeat": ["한 번"], "quote": "2026"}, "income": {"basis": ["생계급여"], "quote": "60%"}, "area": {"only": True, "sido": ["경기"], "sigungu": ["부천시"], "quote": "주민"}}):
+                       {"money": [money(per=["월"])], "period": {"again": ["매년"], "last_day": ["2026"], "quote": "2026"}, "income": {"basis": ["생계급여"], "quote": "60%"}, "area": {"only": True, "sido": ["경기"], "sigungu": ["부천시"], "quote": "주민"}}):
             with self.subTest(record=record):
                 self.assertEqual(facts.check(ITEM, record, CITIES), {"amount": None, "last_day": "", "stopped": False, "income": None, "area": None, "say": [], "same": ""})
 
