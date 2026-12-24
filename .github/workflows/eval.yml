@@ -1,4 +1,4 @@
-# 실제 AI로 고치기 전과 뒤를 비교한다. 커밋 제목에 [평가]가 있을 때만 돈다. [평가 대화], [평가 말]은 그 부분만, [평가 연습]은 연습용 문장, [평가 연습 대화]는 연습용 상황만, [평가 소득]은 소득을 말하는 문장만 푼다.
+# 실제 AI로 고치기 전과 뒤를 비교한다. 커밋 제목에 [평가]가 있을 때만 돈다. [평가 대화], [평가 말]은 그 부분만, [평가 연습]은 연습용 문장, [평가 연습 대화]는 연습용 상황만, [평가 소득]은 소득을 말하는 문장만, [평가 읽기]는 혜택 글 읽기만 푼다.
 name: 평가
 on:
   workflow_dispatch:
@@ -19,6 +19,11 @@ jobs:
           persist-credentials: false
       - run: python3 -m venv .venv && .venv/bin/pip install -q -r requirements.txt
       - run: .venv/bin/python fetch_data.py
+      - name: 긴 글로 다시 받기            # 배포된 자료는 내용을 300자에서 잘라 둔 것이다
+        if: contains(github.event.head_commit.message, '[평가 읽기]')
+        env:
+          DATA_GO_KR_KEY: ${{ secrets.DATA_GO_KR_KEY }}
+        run: .venv/bin/python collect.py
       - name: 이전 버전 꺼내기
         run: |
           mkdir ../current && git archive 22168e0 | tar -x -C ../current      # 고른 혜택을 확인하지 않던 버전
@@ -29,13 +34,21 @@ jobs:
           PART: ${{ contains(github.event.head_commit.message, '[평가 대화]') && 'talk' || contains(github.event.head_commit.message, '[평가 말]') && 'extraction' || '' }}
           DEV: ${{ contains(github.event.head_commit.message, '[평가 연습]') }}
           INCOME: ${{ contains(github.event.head_commit.message, '[평가 소득') }}
+          READ: ${{ contains(github.event.head_commit.message, '[평가 읽기]') }}
           PRACTICE: ${{ contains(github.event.head_commit.message, '[평가 연습 대화]') }}
-          GEMINI_MODEL: ${{ (contains(github.event.head_commit.message, '[평가 연습 대화]') || contains(github.event.head_commit.message, '[평가 소득]')) && 'gemini-3.1-flash-lite' || 'gemini-3.5-flash-lite' }}      # 연습은 최종 시험과 하루 한도를 나눠 쓴다. 소득 문장을 3.5로 풀려면 [평가 소득 3.5]
+          GEMINI_MODEL: ${{ (contains(github.event.head_commit.message, '[평가 연습 대화]') || contains(github.event.head_commit.message, '[평가 소득]') || contains(github.event.head_commit.message, '[평가 읽기]')) && 'gemini-3.1-flash-lite' || 'gemini-3.5-flash-lite' }}      # 연습은 최종 시험과 하루 한도를 나눠 쓴다. 소득 문장을 3.5로 풀려면 [평가 소득 3.5]
         run: |
           if [ "$DEV" = true ]; then .venv/bin/python eval/run_eval.py --dev
+          elif [ "$READ" = true ]; then .venv/bin/python eval/read_exam.py
           elif [ "$INCOME" = true ]; then .venv/bin/python eval/run_eval.py --income
           elif [ "$PRACTICE" = true ]; then .venv/bin/python eval/run_eval.py --practice
           else .venv/bin/python eval/run_eval.py "$(realpath ../current)" $PART; fi
       - name: 결과 출력
         if: always()             # 중간에 실패해도 끝난 부분은 남긴다
         run: test ! -f eval/results.json || .venv/bin/python -c "import json;s=json.dumps(json.load(open('eval/results.json',encoding='utf-8')));[print('RESULT'+s[i:i+8000]+'|') for i in range(0,len(s),8000)]"      # 긴 줄은 로그에서 잘릴 수 있어 나눈다
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: results
+          path: eval/results.json
+          if-no-files-found: ignore
