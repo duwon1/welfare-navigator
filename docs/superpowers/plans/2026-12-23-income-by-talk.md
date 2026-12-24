@@ -1,5 +1,7 @@
 # 소득을 대화로 받기 작업 계획
 
+> 만들 때의 기록이다. 구현을 마쳤다. 그 뒤 사용자의 말을 읽는 방법은 바뀌었다. 지금 구조는 [AI와 코드의 역할 나누기](../specs/2026-12-24-ai-code-roles-design.md)에 있다.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans. 작성자가 "계획 세우고 만들어줘"라고 승인해 이 세션에서 바로 실행한다.
 
 **Goal:** 가족 수와 월 소득을 말하면 기준 중위소득 비율을 계산해 혜택 찾기에 쓰고, "조건 추가" 창을 없앤다.

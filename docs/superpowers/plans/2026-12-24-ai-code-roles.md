@@ -1,5 +1,7 @@
 # AI와 코드의 역할 나누기 구현 계획
 
+> 만들 때의 기록이다. 여섯 작업의 구현을 마쳤다(2026-12-24). 시험은 다 치르지 못하고 배포하기로 했다. 까닭은 [결정 기록 5번](../../decisions.md)에 있다.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: superpowers:executing-plans. 작업 폴더 `E:\wn-income`, 브랜치 `feat/income-talk`. push·PR·배포는 하지 않는다.
 
 **Goal:** 뜻을 읽는 일은 AI 파일 다섯 개에만, 고정된 계산과 검사는 나머지 파일에만 두고, 낱말 규칙과 예외 처리를 코드에서 모두 없앤다.

@@ -1,5 +1,7 @@
 # 혜택 고르기 개선 작업 계획
 
+> 만들 때의 기록이다. 구현을 마쳤다. 그 뒤 낱말 규칙은 없앴다. 지금 구조는 [AI와 코드의 역할 나누기](../specs/2026-12-24-ai-code-roles-design.md)에 있다.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans (작성자가 직접 실행을 기본으로 정함) to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** AI가 제도 이름을 떠올려 넓게 찾고, 후보 20개에서 정말 맞는 혜택만 최대 4개 골라 보여 준다.
