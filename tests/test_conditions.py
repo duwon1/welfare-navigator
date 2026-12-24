@@ -8,13 +8,12 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import conditions  # noqa: E402
-import gov  # noqa: E402
 
 ALL_LIFE = sorted(conditions.GROUPS["life"])
 
 
-def item(age=None, flags=(), org="보건복지부", org_type="중앙행정기관", cond=True):
-    return {"org": org, "org_type": org_type, "cond": {"age": age, "flags": list(flags)} if cond else None}
+def item(age=None, flags=(), org="보건복지부", org_type="중앙행정기관", cond=True, **facts):
+    return {"org": org, "org_type": org_type, "cond": {"age": age, "flags": list(flags)} if cond else None, "facts": facts}
 
 
 def state(**values):
@@ -73,31 +72,20 @@ class StatusTests(unittest.TestCase):
 
 
 class IncomeLimitTests(unittest.TestCase):
-    """자료의 소득 칸은 다섯 구간뿐이라, 글에 적힌 기준(32%, 60%)이 있으면 그것으로 비교한다"""
-    def judge(self, text, flags=("JA0201",), name="지원", **values):
-        one = {**item(flags=flags), "name": name, "summary": "", "target": text, "benefit": "", "views": 0}
-        gov.GovIndex([one])
-        return conditions.judge(one, state(**values))["income"]
+    """자료의 소득 칸은 다섯 구간뿐이라, 글에서 읽은 기준(32%, 60%)이 있으면 그것으로 비교한다"""
+    def judge(self, limit, flags=("JA0201",), **values):
+        return conditions.judge(item(flags=flags, income=limit), state(**values))["income"]
 
-    def test_the_written_limit_decides_inside_a_bracket(self):
-        both = ("JA0201", "JA0202")
-        for text, flags, percent, expected in (("기준 중위소득 32% 이하", ("JA0201",), 45, "unknown"), ("기준 중위소득 32% 이하", ("JA0201",), 32, "match"), ("중위소득 60%이하 청년", both, 70, "unknown"),
-                                               ("중위소득 60% 이내", both, 60, "match"), ("중위소득 150% 이하", ("JA0201", "JA0202", "JA0203", "JA0204"), 180, "unknown"), ("소득 기준 있음", both, 70, "match")):
-            with self.subTest(text=text, percent=percent):
-                self.assertEqual(self.judge(text, flags, percent=percent), expected)
+    def test_the_written_limit_decides(self):
+        everyone = ("JA0201", "JA0202", "JA0203", "JA0204", "JA0205")
+        for limit, flags, percent, expected in (([0, 32], ("JA0201",), 45, "unknown"), ([0, 32], ("JA0201",), 32, "match"), ([0, 60], everyone, 70, "unknown"), ([0, 60], everyone, 60, "match"),
+                                                ([0, 150], (), 120, "match"), ([60, 100], everyone, 60, "unknown"), ([60, 100], everyone, 61, "match"), (None, everyone, 70, "open"), (None, ("JA0201", "JA0202"), 70, "match")):
+            with self.subTest(limit=limit, percent=percent, flags=flags):
+                self.assertEqual(self.judge(limit, flags, percent=percent), expected)
 
     def test_a_bracket_chosen_by_button_must_fit_entirely(self):
-        self.assertEqual([self.judge("중위소득 60% 이하", ("JA0201", "JA0202"), income=n) for n in (1, 2)], ["match", "unknown"])
-
-    def test_several_or_lower_limits_are_left_to_the_bracket(self):
-        for text in ("1종 중위소득 30% 이하, 2종 중위소득 40% 이하", "중위소득 30% 초과"):
-            with self.subTest(text=text):
-                self.assertEqual(self.judge(text, percent=45), "match")
-
-    def test_basic_benefits_without_a_number_use_the_known_limit(self):
-        for name, limit in (("생계급여", 32), ("의료급여 (의료급여)", 40), ("주거급여 (맞춤형 급여)", 48)):
-            with self.subTest(name=name):
-                self.assertEqual([self.judge("선정 기준 이하", name=name, percent=p) for p in (limit, limit + 1)], ["match", "unknown"])
+        self.assertEqual([self.judge([0, 60], income=n) for n in (1, 2)], ["match", "unknown"])
+        self.assertEqual([self.judge([50, 100], income=n) for n in (1, 2, 3, 5)], ["unknown", "match", "match", "unknown"])
 
 
 class FamilyTests(unittest.TestCase):
@@ -133,15 +121,22 @@ class RegionTests(unittest.TestCase):
             with self.subTest(mine=mine, org=org):
                 self.assertEqual(conditions.judge(item(org=org, org_type=kind), state(region=mine)), {"region": expected})
 
-    def test_institution_of_another_city_in_the_same_province_is_not_a_match(self):
-        for mine, places, expected in (
-            (["서울특별시", "마포구"], ["강동", "서울"], "unknown"), (["서울특별시", "강동구"], ["강동", "서울"], "match"),
-            (["서울특별시", ""], ["강동", "서울"], "unknown"), (["서울특별시", "마포구"], ["서울"], "match"),
-            (["서울특별시", "강서구"], ["강서", "부산"], "unknown"), (["경기도", "부천시"], ["부천"], "match"),
+    def test_area_of_other_offices_is_what_the_ai_read(self):
+        """지방공기업·재단·교육청은 어느 지역의 것인지 칸에 없다. 읽은 지역이 달라도 빼지 않고 확인 필요로 둔다"""
+        for mine, area, expected in (
+            (["서울특별시", "마포구"], ["서울특별시", "강동구"], "unknown"), (["서울특별시", "강동구"], ["서울특별시", "강동구"], "match"),
+            (["서울특별시", ""], ["서울특별시", "강동구"], "unknown"), (["서울특별시", "마포구"], ["서울특별시", ""], "match"),
+            (["부산광역시", "강서구"], ["서울특별시", "강서구"], "unknown"), (["서울특별시", "마포구"], None, "unknown"),
         ):
-            with self.subTest(mine=mine, places=places):
-                institution = {**item(org="기관", org_type="지방공기업"), "places": places}
-                self.assertEqual(conditions.judge(institution, state(region=mine)), {"region": expected})
+            with self.subTest(mine=mine, area=area):
+                self.assertEqual(conditions.judge(item(org="기관", org_type="지방공기업", area=area), state(region=mine)), {"region": expected})
+        self.assertTrue(conditions.is_regional(item(org_type="교육청")))
+
+    def test_national_office_may_serve_one_area(self):
+        for area, expected in ((None, "open"), (["경기도", "부천시"], "match"), (["충청남도", "보령시"], "unknown")):
+            with self.subTest(area=area):
+                self.assertEqual(conditions.judge(item(org_type="공공기관", area=area), state(region=["경기도", "부천시"])), {"region": expected})
+        self.assertFalse(conditions.is_regional(item(org_type="공공기관", area=["충청남도", "보령시"])))
 
 
 class CleanStateTests(unittest.TestCase):

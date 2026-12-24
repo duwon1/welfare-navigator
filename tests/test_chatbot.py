@@ -97,12 +97,14 @@ class TurnTests(TurnBase):
 
     def test_a_pick_replaces_the_no_match_guidance(self):
         """글자가 걸린 혜택이 없어도 AI가 고르면, 조건을 지우라는 안내를 하지 않는다"""
-        r = self.turn({"message": "뱃삯이 비싸요", "state": state(age=[30, 30])}, understood(topic="뱃삯"), picked(1))
+        with mock.patch.object(chatbot.candidates, "build", return_value=[matcher.Hit(0, 1.0, {})]):
+            r = self.turn({"message": "뱃삯이 비싸요", "state": state(age=[30, 30])}, understood(topic="뱃삯"), picked(1))
         self.assertEqual((r["mode"], len(r["hits"]), r["loose"], r["relax"]), ("ai", 1, False, []))
 
     def test_no_match_is_not_claimed_when_ai_could_not_look(self):
         """글자가 걸린 혜택이 없어도 AI가 후보에서 찾을 수 있다. AI를 못 썼으면 없다고 하지 않고 다시 시도하라고 한다"""
-        r = self.turn({"state": state(topic="뱃삯", age=[30, 30])}, llm.LLMUnavailable("x"))
+        with mock.patch.object(chatbot.candidates, "build", return_value=[matcher.Hit(0, 1.0, {})]):
+            r = self.turn({"state": state(topic="뱃삯", age=[30, 30])}, llm.LLMUnavailable("x"))
         self.assertEqual((r["mode"], r["answer"], r["hits"], r["relax"]), ("unavailable", chatbot.TRY_LATER, [], []))
 
     def test_only_picked_benefits_are_shown(self):

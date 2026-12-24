@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 import conditions
 import income
 import llm
-from gov import SIDO_ALIASES
+from regions import SIDO_ALIASES
 
 MAX_TOKENS = 1500      # 생각하는 데 쓰는 토큰까지 들어간다
 

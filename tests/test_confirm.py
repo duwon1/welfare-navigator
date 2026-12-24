@@ -97,7 +97,7 @@ class ConfirmTests(unittest.TestCase):
 
     def test_closed_benefit_never_goes_to_the_top(self):
         """AI가 3점을 주어도 접수가 끝났으면 지금 신청할 수 없다"""
-        index = gov.GovIndex([item(0, deadline="2026. 4. 1. ~ 2026. 5. 6."), item(1)])
+        index = gov.GovIndex([item(0, facts={"last_day": "2026-05-06"}), item(1)])
         with mock.patch.object(confirm.cards, "today", return_value=datetime.date(2026, 12, 23)):
             got = self.check([3, 3], index=index, picks=PICKS[:2], pool=PICKS[:2])
             self.assertEqual((got.best, got.maybe), ([PICKS[1]], [PICKS[0]]))
@@ -115,7 +115,7 @@ class ConfirmTests(unittest.TestCase):
         self.assertEqual((got.best, got.maybe, got.dropped, got.done), ([], [], [], False))      # 읽지 못한 것을 버렸다고 하지도 않는다
 
     def test_closed_benefit_comes_last_even_when_all_are_poor(self):
-        index = gov.GovIndex([item(0, deadline="2026. 4. 1. ~ 2026. 5. 6."), item(1)])
+        index = gov.GovIndex([item(0, facts={"last_day": "2026-05-06"}), item(1)])
         with mock.patch.object(confirm.cards, "today", return_value=datetime.date(2026, 12, 23)):
             self.assertEqual(self.check([1, 1], index=index, picks=PICKS[:2], pool=PICKS[:2]).maybe, [PICKS[1], PICKS[0]])
 
@@ -125,9 +125,9 @@ class ConfirmTests(unittest.TestCase):
         self.assertEqual((got.best, got.maybe, got.done), ([], PICKS, False))
 
     def test_ai_reads_the_whole_content_of_each_pick(self):
-        index = gov.GovIndex([item(0, cond={"age": [65, 120], "flags": []}), item(1, org="경기도 부천시", org_type="시군구"), item(2, source="복지로", target="검색용 주제")])
-        self.check([3, 3, 3], index=index, picks=PICKS[:3], pool=PICKS[:3], st=state(age=[70, 70]))
-        for expected in ("[사용자의 말] 생활비가 걱정이에요", "나이: 70세", "내용: 요약 / 매달 20만원", "대상: 대상 글", "65~120세", "보건복지부 (전국)", "경기도 부천시 (이 지역만)", "대상: 자료에 없음"):
+        index = gov.GovIndex([item(0, cond={"age": [65, 120], "flags": []}), item(1, org="경기도 부천시", org_type="시군구"), item(2, source="복지로", target="검색용 주제"), item(3, facts={"area": ["충청남도", "보령시"]})])
+        self.check([3, 3, 3, 3], index=index, picks=PICKS[:4], pool=PICKS[:4], st=state(age=[70, 70]))
+        for expected in ("[사용자의 말] 생활비가 걱정이에요", "나이: 70세", "내용: 요약 / 매달 20만원", "대상: 대상 글", "65~120세", "보건복지부 (전국)", "경기도 부천시 (이 지역만)", "대상: 자료에 없음", "보건복지부 (이 지역만: 충청남도 보령시)"):
             self.assertIn(expected, self.sent)
         self.assertNotIn("검색용 주제", self.sent)
         self.assertEqual(self.options["schema"], confirm.SCHEMA)

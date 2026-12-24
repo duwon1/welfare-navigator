@@ -1,64 +1,70 @@
-"""말에서 지역을 읽고 혜택을 찾는 테스트. 작은 자료를 직접 만들어 쓴다."""
+"""혜택 자료를 읽어 합치고 글자로 찾는 테스트. 작은 자료를 직접 만들어 쓴다."""
+import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import conditions  # noqa: E402
 import gov  # noqa: E402
-
-CITIES = ("부산광역시 해운대구", "부산광역시 북구", "부산광역시 중구", "대구광역시 북구", "대구광역시 중구", "대구광역시 동구", "서울특별시 중구", "서울특별시 성동구", "인천광역시 계양구",
-          "경기도 고양시", "경기도 광주시", "경기도 시흥시", "충청북도 청주시", "충청남도 천안시", "경상북도 포항시", "경상북도 청도군", "경상북도 영양군", "경상북도 구미시",
-          "강원특별자치도 양구군", "강원특별자치도 고성군", "경상남도 고성군", "전남광주통합특별시 구례군", "전남광주통합특별시 북구", "전북특별자치도 장수군", "전북특별자치도 무주군",
-          "제주특별자치도 제주시", "서울특별시 영등포구", "서울특별시 도봉구", "대구광역시 남구", "부산광역시 남구")
 
 
 def item(name, org="보건복지부", org_type="중앙행정기관", **values):
-    return {"id": name, "name": name, "summary": "", "target": "", "benefit": "", "org": org, "org_type": org_type, "views": 0, **values}
+    return {"id": name, "name": name, "summary": "", "target": "", "benefit": "", "deadline": "", "org": org, "org_type": org_type, "views": 0, **values}
 
 
-INDEX = gov.GovIndex([item(f"{city} 안내", city, "시군구") for city in CITIES])
+class LoadTests(unittest.TestCase):
+    def load(self, gov24, bokjiro, records=None):
+        with tempfile.TemporaryDirectory() as folder:
+            paths = [Path(folder) / name for name in ("g.json", "b.json", "r.json")]
+            for path, items in zip(paths, (gov24, bokjiro)):
+                path.write_text(json.dumps({"collected_at": "2026-12-22", "items": items}), encoding="utf-8")
+            if records is not None:
+                paths[2].write_text(json.dumps({"records": records}), encoding="utf-8")
+            with mock.patch.multiple(gov, DATA_PATH=paths[0], BOKJIRO_PATH=paths[1], READ_PATH=paths[2]):
+                return gov.load_index()
 
+    def names(self, *args):
+        return [it["name"] for it in self.load(*args).items]
 
-class RegionTests(unittest.TestCase):
+    def test_the_same_name_and_office_is_kept_once_with_all_its_views(self):
+        index = self.load([item("장수 수당", "경기도 화성시", "시군구", views=5)], [item("장수수당", "경기도 화성시", "시군구", id="w", views=7)])
+        self.assertEqual([(it["name"], it["views"]) for it in index.items], [("장수 수당", 12)])
+        self.assertEqual(len(self.names([item("장수수당", "경기도 화성시", "시군구")], [item("장수수당", "경기도 수원시", "시군구")])), 2)
+
+    def test_whether_other_names_are_the_same_benefit_is_what_the_ai_read(self):
+        ours, theirs = item("청년월세 지원", "국토교통부", views=5), item("청년월세 지원사업", "국토교통부 청년주거정책과", id="w", views=7)
+        self.assertEqual(self.names([ours], [theirs]), ["청년월세 지원", "청년월세 지원사업"])
+        index = self.load([ours], [theirs], {"w": {"same": "청년월세 지원"}})
+        self.assertEqual([(it["name"], it["views"]) for it in index.items], [("청년월세 지원", 12)])
+        for record in ({"same": "없는 것"}, {"same": "w"}, {"same": ""}, {}):
+            with self.subTest(record=record):
+                self.assertEqual(len(self.names([ours], [theirs], {"w": record})), 2)
+        self.assertEqual(len(self.names([item("청년월세 지원", "보건복지부")], [theirs], {"w": {"same": "청년월세 지원"}})), 2)      # 기관이 다르면 합치지 않는다
+
+    def test_benefits_without_a_reading_still_come(self):
+        index = self.load([item("월세 지원")], [])
+        self.assertEqual(index.items[0]["facts"]["amount"], None)
+        self.assertEqual(index.collected_at, "2026-12-22")
+
     def test_organization_without_a_name_does_not_stop_the_service(self):
-        index = gov.GovIndex([item("이름 없는 기관", "", "시군구"), item("월세 지원")])
-        self.assertEqual(index.n, 2)
-
-    def test_dash_for_the_city_means_the_whole_province(self):
-        """복지로에는 '서울특별시 -'라고 적힌 혜택이 있다"""
-        index = gov.GovIndex([item("교육참여수당", "서울특별시 -", "시군구")])
-        for region, expected in ((["서울특별시", "종로구"], "match"), (["경기도", "부천시"], "mismatch")):
-            self.assertEqual(conditions.judge(index.items[0], conditions.clean_state({"region": region}))["region"], expected)
-
-    def test_region_of_an_institution_is_read_from_whole_names(self):
-        orgs = {"재단법인영등포구미래교육재단": ["서울특별시", "영등포구"], "재단법인광주시문화재단": ["경기도", "광주시"], "광주도시관리공사": ["경기도", "광주시"],
-                "재단법인세종문화회관": ["서울특별시", "중구"], "재단법인고성교육재단": ["경상남도", "고성군"], "(주)벡스코": ["부산광역시", "해운대구"]}
-        wrong = {"재단법인영등포구미래교육재단": ["경상북도", "구미시"], "재단법인광주시문화재단": ["전남광주통합특별시", "북구"], "광주도시관리공사": ["전남광주통합특별시", "북구"],
-                 "재단법인세종문화회관": ["세종특별자치시", ""], "재단법인고성교육재단": ["강원특별자치도", "고성군"], "(주)벡스코": ["서울특별시", "중구"]}
-        index = gov.GovIndex([*(item(f"{c} 안내", c, "시군구") for c in CITIES), *(item(org, org, "지방출자_출연기관") for org in orgs)])
-        for it in index.items[len(CITIES):]:
-            with self.subTest(org=it["org"]):
-                judge = lambda region: conditions.judge(it, conditions.clean_state({"region": region}))["region"]
-                self.assertEqual((judge(orgs[it["org"]]), judge(wrong[it["org"]])), ("match", "unknown"))
+        self.assertEqual(gov.GovIndex([item("이름 없는 기관", "", "시군구"), item("월세 지원")]).n, 2)
 
 
 class SearchTests(unittest.TestCase):
-    def test_region_letters_inside_other_words_are_kept(self):
-        """'장수수당'의 장수는 장수군이 아니고, '무주택'의 무주는 무주군이 아니다"""
-        names = ["장수수당", "영양플러스", "무주택 청년 월세", "수당 안내", "플러스 카드", "청년 월세"]
-        index = gov.GovIndex([*(item(f"{c} 안내", c, "시군구") for c in CITIES), *(item(n) for n in names)])
-        for said in ("장수수당", "영양플러스", "무주택 청년 월세"):
-            with self.subTest(said=said):
-                found = index.scores(said)
-                self.assertEqual(index.items[max(found, key=lambda i: found[i][0])]["name"], said)
+    def found(self, items, said):
+        index = gov.GovIndex(items)
+        return [index.items[i]["name"] for i in index.scores(said)]
 
-    def test_region_said_with_the_topic_does_not_count_against_national_benefits(self):
-        index = gov.GovIndex([*(item(f"{c} 안내", c, "시군구") for c in CITIES), item("월세 지원")])
-        for said in ("서울시 월세", "포항시 월세", "서울특별시 월세", "경기도 월세"):
-            with self.subTest(said=said):
-                self.assertEqual([round(cover, 2) for i, (_, cover) in index.scores(said).items() if index.items[i]["name"] == "월세 지원"], [1.0])
+    def test_words_the_ai_wrote_for_the_benefit_are_searched(self):
+        items = [item("에너지바우처", facts={"say": ["난방비 걱정"]}), item("문화누리카드", facts={"say": ["영화 보고 싶어요"]}), item("기초연금")]
+        self.assertEqual(self.found(items, "난방비"), ["에너지바우처"])
+
+    def test_only_the_front_of_a_long_text_is_searched(self):
+        """AI가 읽으라고 길게 받은 뒷부분 때문에 찾는 결과가 바뀌지 않게 한다"""
+        self.assertEqual(self.found([item("가나", benefit="다" * 300 + " 난방비", target="라" * 300 + " 난방비"), item("난방비 지원")], "난방비"), ["난방비 지원"])
 
 
 if __name__ == "__main__":

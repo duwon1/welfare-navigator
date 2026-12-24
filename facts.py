@@ -6,7 +6,7 @@
 import re
 from datetime import date
 
-from gov import SIDO_ALIASES
+from regions import SIDO_ALIASES
 
 GETS = "받는 돈"
 PER = {"1회": "", "월": "월", "분기": "분기마다", "반기": "반기마다", "학기": "학기마다", "연": "연", "일": "하루", "기타": ""}      # AI가 고른 값 → 카드에 적을 말

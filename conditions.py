@@ -7,7 +7,7 @@
 - mismatch 맞지 않는다 (목록에서 뺀다)
 """
 import income
-from gov import LOCAL_TYPES, SIDO_ALIASES, SIDO_TYPES
+from regions import LOCAL_TYPES, NATIONAL_TYPES, SIDO_ALIASES, SIDO_TYPES
 
 SIDO = set(SIDO_ALIASES.values())
 TARGETS = {"me": "나", "parent": "부모님", "child": "자녀", "spouse": "배우자", "family": "가족"}
@@ -129,25 +129,27 @@ def judge_age(item: dict, state: dict) -> str:
     return "unknown"
 
 
+def _read(item: dict, name: str):
+    """AI가 글에서 읽어 둔 값 (facts.py). 없으면 None"""
+    return (item.get("facts") or {}).get(name)
+
+
 def judge_region(item: dict, state: dict) -> str:
     mine_sido, mine_sigungu = state["region"]
-    if item["org_type"] not in LOCAL_TYPES | SIDO_TYPES:
-        places = item.get("places")
-        if not places:
-            return "open"
-        # 기관 이름으로 짐작한 지역이라 틀릴 수 있다 → 맞지 않아도 빼지 않고 확인 필요로 둔다
-        sidos, cities = ({p for p in places if (p in SIDO_ALIASES) is is_sido} for is_sido in (True, False))
-        near = ((not sidos or any(SIDO_ALIASES[p] == mine_sido for p in sidos))
-                and (not cities or any(mine_sigungu.startswith(p) for p in cities)))
-        return "match" if near else "unknown"
-    sido, _, sigungu = item["org"].partition(" ")
+    if item["org_type"] in LOCAL_TYPES | SIDO_TYPES:
+        sido, _, sigungu = item["org"].partition(" ")
+        elsewhere = "mismatch"
+    elif area := _read(item, "area"):
+        (sido, sigungu), elsewhere = area, "unknown"      # AI가 읽은 지역으로는 빼지 않는다
+    else:
+        return "open" if item["org_type"] in NATIONAL_TYPES else "unknown"
     if sido != mine_sido:
-        return "mismatch"
+        return elsewhere
     if not sigungu:
         return "match"
     if not mine_sigungu:
         return "unknown"
-    return "match" if sigungu == mine_sigungu else "mismatch"
+    return "match" if sigungu == mine_sigungu else elsewhere
 
 
 def judge_status(item: dict, name: str, answer: bool) -> str:
@@ -163,20 +165,26 @@ def judge_status(item: dict, name: str, answer: bool) -> str:
     return "mismatch" if targets == {code} else "unknown"
 
 
+def _my_income(state: dict) -> tuple[float, float]:
+    """기준 중위소득의 몇 %부터 몇 %까지인가. 금액 버튼으로 골랐으면 구간만 안다."""
+    if state["percent"] is not None:
+        return state["percent"], state["percent"]
+    edges = [0, *income.STEPS, float("inf")]
+    return edges[state["income"] - 1] + (state["income"] > 1), edges[state["income"]]
+
+
 def judge_income(item: dict, state: dict) -> str:
+    if limit := _read(item, "income"):            # 글에 적힌 기준이 있으면 자료의 다섯 구간보다 정확하다
+        (over, up_to), (low, high) = limit, _my_income(state)
+        return "match" if (not over or low > over) and high <= up_to else "unknown"
     targets = set((item.get("cond") or {}).get("flags") or ()) & set(INCOME_CODES)
     if len(targets) == len(INCOME_CODES):
         return "open"
-    if INCOME_CODES[state["income"] - 1] not in targets:
-        return "unknown"
-    limit, mine = item.get("income_limit"), state["percent"]
-    if mine is None:                              # 금액 버튼으로 골라 구간만 안다. 구간 전체가 기준 안에 들 때만 맞다고 한다
-        mine = income.STEPS[state["income"] - 1] if state["income"] <= len(income.STEPS) else income.STEPS[-1] + 1
-    return "match" if limit is None or mine <= limit else "unknown"
+    return "match" if INCOME_CODES[state["income"] - 1] in targets else "unknown"
 
 
 def is_regional(item: dict) -> bool:
-    return item["org_type"] in LOCAL_TYPES | SIDO_TYPES or bool(item.get("places"))
+    return item["org_type"] not in NATIONAL_TYPES
 
 
 def is_for_unmentioned_group(item: dict, state: dict) -> bool:

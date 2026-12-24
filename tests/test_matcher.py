@@ -1,7 +1,5 @@
 """거르기·순위와 다음 질문 고르기 테스트. 작은 혜택 목록을 직접 만들어 쓴다."""
-import json
 import sys
-import tempfile
 import unittest
 from datetime import date
 from pathlib import Path
@@ -17,8 +15,8 @@ import questions  # noqa: E402
 OPEN = ["JA0322", "JA0410"]
 
 
-def item(name, age=(0, 120), flags=OPEN, org="보건복지부", org_type="중앙행정기관", views=0, cond=True):
-    return {"id": name, "name": name, "summary": "", "target": "", "benefit": "", "org": org, "org_type": org_type,
+def item(name, age=(0, 120), flags=OPEN, org="보건복지부", org_type="중앙행정기관", views=0, cond=True, **facts):
+    return {"facts": facts, "id": name, "name": name, "summary": "", "target": "", "benefit": "", "org": org, "org_type": org_type,
             "views": views, "cond": {"age": list(age) if age else None, "flags": list(flags)} if cond else None}
 
 
@@ -75,23 +73,13 @@ class RankTests(unittest.TestCase):
         self.assertEqual(names(index, state(topic="장례비", names=["장제급여"])), ["장제급여"])
 
     def test_regional_institution_is_not_treated_as_national(self):
-        index = gov.GovIndex([item("월세 지원 도립", org="경기도의료원", org_type="지방출자_출연기관", views=200000), item("월세 지원 전국"),
+        index = gov.GovIndex([item("월세 지원 도립", org="경기도의료원", org_type="지방출자_출연기관", views=200000, area=["경기도", ""]), item("월세 지원 전국"),
                               local("부천 카드", "경기도 부천시"), *FILLER])
         self.assertEqual(names(index, state(topic="월세"))[0], "월세 지원 전국")
         self.assertEqual(names(index, state(topic="월세", region=["경기도", ""]))[0], "월세 지원 도립")
         busan = state(topic="월세", region=["부산광역시", ""])
         self.assertEqual(names(index, busan), ["월세 지원 전국", "월세 지원 도립"])       # 이름만으로는 확실하지 않아 빼지 않는다
         self.assertEqual(matcher.rank(index, busan)[1].judged["region"], "unknown")
-
-    def test_national_bodies_are_not_mistaken_for_a_region(self):
-        index = gov.GovIndex([local("축제", "경상남도 산청군"), item("문화재 관람", org="국가유산청"), item("진료", org="서울대학교병원", org_type="공공기관"),
-                              item("문화 강좌", org="산청문화재단", org_type="지방출자_출연기관")])
-        self.assertEqual([i["places"] for i in index.items], [[], [], [], ["산청"]])
-
-    def test_district_with_a_one_letter_name_is_found_in_an_institution(self):
-        index = gov.GovIndex([local("축제", "서울특별시 중구"), local("행사", "서울특별시 성동구"),
-                              item("체육시설", org="서울특별시중구시설관리공단", org_type="지방공기업"), item("주차장", org="성동구도시관리공단", org_type="지방공기업")])
-        self.assertEqual([i["places"] for i in index.items[2:]], [["서울", "중구"], ["성동구"]])
 
     def test_wide_age_range_counts_less_than_a_targeted_one(self):
         index = gov.GovIndex([item("월세 지원 가", age=(18, 120), views=100000), item("월세 지원 나", age=(19, 34)), *FILLER])
@@ -105,32 +93,6 @@ class RankTests(unittest.TestCase):
     def test_common_conditions_are_not_pushed_down(self):
         index = gov.GovIndex([item("월세 지원 무주택", flags=["JA0412"], views=200000), item("월세 지원 일반"), *FILLER])
         self.assertEqual(names(index, state(topic="월세"))[0], "월세 지원 무주택")
-
-
-class DuplicateTests(unittest.TestCase):
-    def load(self, gov24, bokjiro):
-        with tempfile.TemporaryDirectory() as folder:
-            paths = Path(folder) / "g.json", Path(folder) / "b.json"
-            for path, items in zip(paths, (gov24, bokjiro)):
-                path.write_text(json.dumps({"collected_at": "2026-12-22", "items": items}), encoding="utf-8")
-            with mock.patch.object(gov, "DATA_PATH", paths[0]), mock.patch.object(gov, "BOKJIRO_PATH", paths[1]):
-                return [it["name"] for it in gov.load_index().items]
-
-    def test_same_benefit_in_both_sources_is_kept_once(self):
-        self.assertEqual(self.load([item("청년월세 지원", org="국토교통부")],
-                                   [item("청년월세 지원사업", org="국토교통부 청년주거정책과")]), ["청년월세 지원"])
-
-    def test_same_benefit_with_another_ending_is_kept_once(self):
-        for gov24, bokjiro in (("장수수당", "장수수당 지급"), ("출산지원금 지원", "출산지원금 지급"), ("생계급여", "생계급여(맞춤형 급여)"), ("밑반찬 배달 지원", "밑반찬 배달사업")):
-            with self.subTest(bokjiro=bokjiro):
-                self.assertEqual(self.load([local(gov24, "경기도 화성시")], [local(bokjiro, "경기도 화성시")]), [gov24])
-        self.assertEqual(self.load([local("장수수당", "경기도 화성시")], [local("장수수당 지급", "경기도 수원시")]), ["장수수당", "장수수당 지급"])      # 다른 지역이면 다른 혜택이다
-        self.assertEqual(self.load([item("의료급여 (요양비)", org="보건복지부")], [item("의료급여 (장애인보조기기)", org="보건복지부 기초의료보장과")]), ["의료급여 (요양비)", "의료급여 (장애인보조기기)"])
-
-    def test_different_benefits_are_kept(self):
-        kept = self.load([item("조손가정 학습 지원"), item("조손가정 학습지원사업", age=(0, 12)), local("월세 지원", "경기도 부천시")],
-                         [local("월세 지원", "경기도 성남시")])
-        self.assertEqual(len(kept), 4)
 
 
 class QuestionTests(unittest.TestCase):

@@ -13,7 +13,8 @@ from pathlib import Path
 
 import facts
 import llm
-from gov import NATIONAL_TYPES, SIDO_ALIASES, _grams
+from gov import _grams, office
+from regions import NATIONAL_TYPES, SIDO_ALIASES
 
 DATA = Path(__file__).parent / "data"
 SOURCES = (("gov24_services.json", "정부24"), ("bokjiro_services.json", "복지로"))
@@ -87,24 +88,19 @@ def key(item: dict) -> str:
     return hashlib.sha256((PROMPT + facts.source(item)).encode()).hexdigest()[:16]
 
 
-def _office(item: dict) -> str:
-    """중앙부처는 과 이름을 빼고 견준다."""
-    return item["org"].split(" ")[0] if item["org_type"] == "중앙행정기관" else "".join(item["org"].split())
-
-
 class Similar:
     """복지로 혜택마다 같은 기관의 이름이 비슷한 정부24 혜택을 찾는다. 같은 것인지는 AI가 정한다."""
     def __init__(self, items: list[dict]):
         self.offices = defaultdict(list)
         for it in items:
             if it["source"] == "정부24":
-                self.offices[_office(it)].append((it, set(_grams(it["name"]))))
+                self.offices[office(it)].append((it, set(_grams(it["name"]))))
 
     def to(self, item: dict) -> list[dict]:
         if item["source"] != "복지로":
             return []
         mine = set(_grams(item["name"]))
-        near = [(len(mine & grams) / len(mine | grams), it) for it, grams in self.offices[_office(item)] if mine & grams]
+        near = [(len(mine & grams) / len(mine | grams), it) for it, grams in self.offices[office(item)] if mine & grams]
         return [it for _, it in sorted(near, key=lambda pair: (-pair[0], pair[1]["id"]))[:SIMILAR]]
 
 

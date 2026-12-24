@@ -58,7 +58,8 @@ class Checked:
 
 
 def _describe(number: int, item: dict, closed: bool) -> str:
-    where = "이 지역만" if conditions.is_regional(item) else "전국"
+    area = (item.get("facts") or {}).get("area")
+    where = "이 지역만" + (f": {' '.join(area).strip()}" if area else "") if area or conditions.is_regional(item) else "전국"
     age = (item.get("cond") or {}).get("age")
     lines = [f"{number}. {item['name'].strip()}", f"기관: {item['org']} ({where})", f"내용: {item['summary'][:MAX_TEXT]} / {item['benefit'][:MAX_TEXT]}"]
     if age and tuple(age) != (0, 120):
