@@ -173,7 +173,7 @@ class ParseTests(unittest.TestCase):
         self.assertEqual((update.intent, update.state["status"]), ("search", {"no_house": False}))
 
     def test_answer_to_the_question_needs_no_quote(self):
-        self.assertEqual(self.parse("28", {"set": [fact("age", {"low": 28, "high": 28}, "28살")]}, asked="age").state["age"], [28, 28])
+        self.assertEqual(self.parse("28", {"set": [fact("age", {"said": "나이", "low": 28, "high": 28}, "28살")]}, asked="age").state["age"], [28, 28])
         self.assertEqual(self.parse("28", {"set": [fact("employee", True, "회사원")]}, asked="age").state["status"], {})
 
     def test_every_condition_has_a_slot_in_the_schema(self):
@@ -274,10 +274,12 @@ class ParseTests(unittest.TestCase):
         self.assertIn("경기: 부천시 성남시", str(self.sent))
 
     def test_age_from_the_birth_year_is_worked_out_by_code(self):
+        """AI는 말한 숫자를 그대로 적고, 그것이 나이인지 태어난 해인지만 고른다. 나이는 코드가 센다"""
         with mock.patch.object(understand.income, "today", return_value=date(2026, 12, 24)):
-            for born, low, high, expected in ((1985, None, None, [40, 41]), (2026, None, None, [0, 0]), (None, 28, 28, [28, 28]), (None, 50, 59, [50, 59]), (None, 0, 0, [0, 0]), (1800, None, None, None), (2030, None, None, None), (None, None, None, None)):
-                with self.subTest(born=born):
-                    self.assertEqual(self.parse("그래요", {"set": [fact("age", {"born": born, "low": low, "high": high}, "그래요")]}).state["age"], expected)
+            for said, low, high, expected in (("태어난 해", 1985, 1985, [40, 41]), ("태어난 해", 1990, 1999, [26, 36]), ("태어난 해", 2026, 2026, [0, 0]), ("나이", 28, 28, [28, 28]), ("나이", 50, 59, [50, 59]), ("나이", 0, 0, [0, 0]),
+                                              ("태어난 해", 39, 39, None), ("태어난 해", 1800, 1800, None), ("태어난 해", 2030, 2030, None), ("태어난 해", None, 1985, None), ("나이", None, None, None), (None, 28, 28, None)):
+                with self.subTest(said=said, low=low, high=high):
+                    self.assertEqual(self.parse("그래요", {"set": [fact("age", {"said": said, "low": low, "high": high}, "그래요")]}).state["age"], expected)
 
     def test_a_question_about_the_cards_keeps_what_was_said_with_it(self):
         before = state(topic="월세")

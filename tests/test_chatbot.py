@@ -300,7 +300,7 @@ class TurnTests(TurnBase):
 
     def test_a_question_about_the_cards_keeps_the_screen_and_the_new_condition(self):
         r = self.turn({"message": "저 62살인데 이거 어디서 신청해요?", "state": state(topic="월세"), "shown": ["y1"]},
-                      understood(intent="detail", age={"value": {"born": None, "low": 62, "high": 62}, "quote": "62살"}), (json.dumps({"number": 1, "asks_eligibility": False, "quote": "주민센터 방문", "answer": "주민센터에서 신청하세요."}, ensure_ascii=False), 20, "m"))
+                      understood(intent="detail", age={"value": {"said": "나이", "low": 62, "high": 62}, "quote": "62살"}), (json.dumps({"number": 1, "asks_eligibility": False, "quote": "주민센터 방문", "answer": "주민센터에서 신청하세요."}, ensure_ascii=False), 20, "m"))
         self.assertEqual((r["state"]["age"], r["keep"], r["hits"]), ([62, 62], True, []))
 
     def test_what_was_heard_with_a_question_about_the_cards_is_told(self):
