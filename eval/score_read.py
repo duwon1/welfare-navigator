@@ -2,7 +2,7 @@
 
 실행: python eval/score_read.py <results.json> <정답 폴더> <예전 코드 폴더>
 정답 폴더에는 칸마다 AI 둘이 원문만 읽고 따로 적은 <칸>_1.json, <칸>_2.json 과, 갈린 것을 셋째가 정한 <칸>_3.json(있으면)이 있다.
-끝까지 갈린 것(either, unsure)은 맞고 틀림을 세지 않는다. 예전 코드는 낱말 규칙으로 읽던 버전이다.
+끝까지 갈린 것(either, unsure)은 맞고 틀림을 세지 않는다. 소득이 '몇 % 초과'만 적혔으면([150, null]) 읽지 않는 것이 맞다. 예전 코드는 낱말 규칙으로 읽던 버전이다.
 """
 import json
 import subprocess
@@ -40,10 +40,16 @@ print(json.dumps(out))
     return json.loads(done.stdout.splitlines()[-1])
 
 
+def same_words(answer):
+    """'1회'와 '기타'는 카드에 똑같이 '지원 금액'으로 나오므로 같은 답이다. '전남광주'는 자료에서 광주와 전남이 합쳐진 이름이다"""
+    if isinstance(answer, list) and answer[0] == "전남광주":
+        return ["전남", answer[1]]
+    return {**answer, "per": "기타"} if isinstance(answer, dict) and answer.get("per") == "1회" else answer
+
+
 def answers(folder: Path, name: str) -> dict:
-    one, two = (json.loads((folder / f"{name}_{n}.json").read_text(encoding="utf-8")) for n in (1, 2))
-    path = folder / f"{name}_3.json"
-    third = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    load = lambda path: {i: same_words(a) for i, a in json.loads(path.read_text(encoding="utf-8")).items()} if path.exists() else {}
+    one, two, third = (load(folder / f"{name}_{n}.json") for n in (1, 2, 3))
     return {i: one[i] if one[i] == two.get(i) else third.get(i, "unsure") for i in one}
 
 
@@ -97,7 +103,7 @@ def main() -> None:
                 judge = lambda said: "맞음" if said == key else "끝났는데 놓침" if key else "열렸는데 끝났다고 함"
                 rows[i], before[i] = judge(closed), judge(bool(was and was["closed"]))
             elif name == "income":
-                want = key if isinstance(key, list) else [0, facts.BASIC_LIMITS[key]] if key in facts.BASIC_LIMITS else None
+                want = key if isinstance(key, list) and None not in key else [0, facts.BASIC_LIMITS[key]] if key in facts.BASIC_LIMITS else None
                 judge = lambda said: "맞음" if said == want else "못 읽음" if said is None else "틀림"
                 rows[i], before[i] = judge(new["income"]), judge([0, was["income"]] if was and was["income"] else None)
             elif name == "area":
