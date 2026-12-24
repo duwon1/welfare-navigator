@@ -38,18 +38,27 @@ jobs:
             --title "혜택 데이터 (매일 자동 갱신)" \
             --notes "사이트가 쓰는 공공데이터입니다. 출처: 행정안전부 대한민국 공공서비스(혜택) 정보, 한국사회보장정보원 중앙부처복지서비스·지자체복지서비스 (공공데이터포털)."
           gh release upload data benefits-data.zip --clobber
-      - name: 지난번에 AI가 읽은 것 받기
+      - name: 지난번에 AI가 읽은 것 받기      # 있는데 받지 못했으면 읽지 않는다. 처음부터 다시 읽어 덮어쓰면 며칠 치를 잃는다
+        id: before
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          if gh release download data --pattern benefits-read.zip; then
+          assets=$(gh release view data --json assets --jq '.assets[].name')
+          if grep -qx benefits-read.zip <<< "$assets"; then
+            for attempt in 1 2 3; do
+              gh release download data --pattern benefits-read.zip --clobber && unzip -t -q benefits-read.zip && break
+              [ "$attempt" = 3 ] && exit 1
+              sleep 20
+            done
             unzip -o -q benefits-read.zip -d data
           else
             echo "처음 읽는 날입니다."
           fi
       - name: 혜택 글 읽기 (AI, 하루 300번까지)
         id: read
+        if: steps.before.outcome == 'success'
         continue-on-error: true
         timeout-minutes: 80
         env:
@@ -59,12 +68,17 @@ jobs:
         run: .venv/bin/python reader.py
       - name: 읽은 것 올리기
         if: steps.read.outcome == 'success'
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          zip -j -q benefits-read.zip data/readings.json
-          gh release upload data benefits-read.zip --clobber
+          rm -f benefits-read.zip && zip -j -q benefits-read.zip data/readings.json
+          for attempt in 1 2 3; do      # 올리다 실패하면 앞의 파일이 이미 지워졌을 수 있어 다시 올린다
+            gh release upload data benefits-read.zip --clobber && exit 0
+            sleep 20
+          done
+          exit 1
       - name: 재배포 요청
         env:
           HOOK: ${{ secrets.VERCEL_DEPLOY_HOOK_URL }}

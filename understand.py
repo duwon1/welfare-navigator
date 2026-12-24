@@ -27,8 +27,8 @@ PROMPT = """너는 복지 혜택 챗봇에서 사용자의 말을 조건으로 �
 
 - target: 혜택을 받을 사람. me(본인) parent(부모, 배우자의 부모) child(자녀) spouse(배우자) family(조부모·형제 등 다른 가족). 다른 사람의 이야기를 꺼내면 반드시 채운다. 여러 사람이 나오면 혜택을 찾아 달라고 한 사람이다.
 - 나머지 조건은 모두 target의 사실이다. 말하는 사람이나 다른 가족, 친구의 사실은 넣지 않는다. household와 earnings만 target이 사는 집 전체의 이야기다. 따로 사는 사람은 세지 않고 그 소득도 넣지 않는다.
-- region: 사는 곳의 정식 행정구역. sido는 시·도, sigungu는 시·군·구 이름 전체 ("성남시", "수성구"). 동네나 신도시 이름으로 말하면 그곳이 속한 시·군·구로 바꾼다. 구가 있는 시는 시까지만 적는다 ("성남시 분당구" → "성남시"). 시·도만 말했거나 세종이면 sigungu는 빈 글자. 같은 이름이 여러 시·도에 있고 이번 말과 아는 조건으로 가릴 수 없으면 sido를 "모름"으로 하고 sigungu에 말한 이름을 적는다
-- age: 나이로 말하면 low와 high에 적고 born은 0. 52살은 52와 52, 50대는 50과 59. 태어난 해로 말하면 born에 네 자리 연도를 적고 low와 high는 0. 나이를 계산하지 않는다
+- region: 사는 곳의 정식 행정구역. sido는 시·도, sigungu는 [시·군·구 이름]에 있는 이름 그대로. 동네, 신도시, 옛 이름으로 말하면 지금 속한 시·군·구 이름으로 바꾼다. 구가 있는 시는 시까지만 적는다 ("성남시 분당구" → "성남시"). 시·도만 말했거나 세종이면 sigungu는 빈 글자. 같은 이름이 여러 시·도에 있고 이번 말과 아는 조건으로 가릴 수 없으면 sido를 "모름"으로 하고 sigungu에 말한 이름을 적는다
+- age: 나이로 말하면 low와 high에 적는다. 52살은 52와 52, 50대는 50과 59. 태어난 해로 말하면 born에 네 자리 연도를 적는다. 나이를 계산하지 않는다. 말하지 않은 칸은 null
 - household: 함께 사는 사람이 target까지 넣어 모두 몇 명인지. "엄마랑 둘이 살아요"는 2, "저랑 남편, 아이 하나"는 3. 몇 명인지 말하지 않았으면 null이다. 아이 수만 말한 것도 null
 - earnings: 그 집에서 지금 버는 돈을 사람마다 하나씩. amount는 만원 단위 금액, per는 다달이면 month, 한 해면 year. "월 250 벌어요"는 [{"amount": 250, "per": "month"}], "저 200, 남편은 연봉 6000이요"는 [{"amount": 200, "per": "month"}, {"amount": 6000, "per": "year"}], "연금 80만원씩 나와요"는 [{"amount": 80, "per": "month"}]
   - 더하거나 나누지 않고 말한 금액을 만원 단위로만 바꾼다. 2,500,000원은 250이다. "200에서 250쯤"처럼 범위로 말하면 큰 금액 하나만 적는다
@@ -82,16 +82,16 @@ def _fact(value: dict) -> dict:
 
 
 _NUMBER = {"type": "integer"}
+def _or_null(value: dict) -> dict:
+    return {"anyOf": [value, {"type": "null"}]}
+
+
 FACTS = {"region": _object({"sido": {"type": "string", "enum": [*SIDO_ALIASES, "모름"]}, "sigungu": {"type": "string"}}),
-         "age": _object({"born": _NUMBER, "low": _NUMBER, "high": _NUMBER}),
+         "age": _object({name: _or_null(_NUMBER) for name in ("born", "low", "high")}),
          "household": _NUMBER, "income": _NUMBER,      # 이 차례로 상태에 넣는다. 한 말에 비율과 금액이 다 있으면 뒤의 금액으로 계산한 것이 이긴다
          "earnings": {"type": "array", "items": _object({"amount": _NUMBER, "per": {"type": "string", "enum": ["month", "year"]}})},
          **{name: {"type": "boolean"} for name in conditions.STATUS}}
 REMOVABLE = [*FACTS, "topic"]
-
-
-def _or_null(value: dict) -> dict:
-    return {"anyOf": [value, {"type": "null"}]}
 
 
 SCHEMA = _object({
@@ -114,7 +114,7 @@ class Update:
     intent: str = "search"         # search, detail, more, other, unclear(AI의 답을 읽지 못함)
     dropped: list[str] = field(default_factory=list)      # 근거가 없거나 값이 틀려 버린 조건
     tokens: int = 0
-    place: str = ""                # 사는 곳이라고 말했지만 어디인지 찾지 못한 이름
+    place: str = ""                # 사는 곳이라고 말했지만 목록에서 찾지 못한 시·군·구 이름
     skip: bool = False             # 직전 질문을 넘기고 싶어 한다
     removed: list[str] = field(default_factory=list)      # 빼 달라고 한 것
 
@@ -124,11 +124,19 @@ def _squash(text: str) -> str:
 
 
 def resolve_region(index, value) -> list[str] | None:
-    """AI가 적은 시·도와 시·군·구가 목록에 있으면 [시·도, 시·군·구]. 없으면 짐작하지 않는다."""
-    if not isinstance(value, dict) or not isinstance(value.get("sigungu"), str):
+    """AI가 적은 시·도와 시·군·구를 목록과 견준다. 시·군·구가 목록에 없으면 시·도만 받고, 시·도도 모르면 짐작하지 않는다."""
+    if not isinstance(value, dict) or not all(isinstance(value.get(name), str) for name in ("sido", "sigungu")):
         return None
-    sido, sigungu = SIDO_ALIASES.get(value.get("sido")), value["sigungu"].strip()
-    return [sido, sigungu] if sido and (not sigungu or (sido, sigungu) in index.cities) else None
+    sido, sigungu = SIDO_ALIASES.get(value["sido"]), value["sigungu"].strip()
+    return [sido, sigungu if (sido, sigungu) in index.cities else ""] if sido else None
+
+
+def _places(index) -> str:
+    """AI에게 보여 줄 시·군·구 이름. 자료에 있는 이름으로 적게 한다."""
+    names: dict[str, list[str]] = {}
+    for alias, full in SIDO_ALIASES.items():
+        names.setdefault(full, []).append(alias)
+    return " / ".join(f"{'·'.join(aliases)}: {' '.join(sorted(city for sido, city in index.cities if sido == full))}" for full, aliases in names.items())
 
 
 def _age(value) -> list | None:
@@ -143,7 +151,7 @@ def _age(value) -> list | None:
 
 def _monthly(value) -> int | None:
     """말한 금액들을 더해 한 달 소득(만원)으로 바꾼다. 셈은 AI에게 맡기지 않는다."""
-    entries = [(e.get("amount"), {"month": 1, "year": 12}.get(e.get("per"))) for e in _list(value) if isinstance(e, dict)]
+    entries = [(e.get("amount"), {"month": 1, "year": 12}.get(str(e.get("per")))) for e in _list(value) if isinstance(e, dict)]
     if not entries or len(entries) != len(value) or not all(type(amount) is int and amount >= 0 and months for amount, months in entries):
         return None
     return round(sum(amount / months for amount, months in entries))
@@ -172,7 +180,9 @@ def _with_fact(index, state: dict, name: str, value) -> dict | None:
 
 
 def _change_target(state: dict, target: str) -> dict:
-    """대상을 바꾸면 지역과 찾는 내용만 남긴다."""
+    """대상을 바꾸면 지역과 찾는 내용만 남긴다. 앞사람의 상황에서 나온 내용은 남기지 않는다."""
+    if state["topic_from"]:
+        state = _without_topic(state)
     return conditions.clean_state({"target": target, **{name: state[name] for name in ("region", "topic", "terms", "names", "life")}})
 
 
@@ -182,6 +192,8 @@ def _without_topic(state: dict) -> dict:
 
 def without(state: dict, name: str) -> dict:
     """조건 하나를 지운 상태. 화면의 chat.js 에도 같은 규칙이 있다."""
+    if state["topic_from"] and state["topic_from"] in (name, "single_household" if name == "household" else name):      # 상황에서 나온 주제는 그 상황과 함께 지운다
+        state = _without_topic(state)
     if name in ("region", "age"):
         return {**state, name: None}
     if name in ("earnings", "income"):
@@ -190,8 +202,6 @@ def without(state: dict, name: str) -> dict:
         state = {**state, "income": None}
     if name == "household":
         return conditions.clean_state({**state, "household": None})
-    if state["topic_from"] == name:             # 상황에서 나온 주제는 그 상황과 함께 지운다
-        state = _without_topic(state)
     return conditions.clean_state({**state, "status": {k: v for k, v in state["status"].items() if k != name}})
 
 
@@ -208,7 +218,7 @@ def parse(index, message: str, state: dict, asked: str | None, chat, shown: bool
     known = {k: state[k] for k in ("target", "region", "age", "household", "earnings", "status", "topic", "need")} | {"income": state["percent"]}
     context = (f"[지금까지 아는 조건] {json.dumps(known, ensure_ascii=False)}\n[직전 질문] {ASKED.get(asked, '없음')}\n"
                f"[화면의 혜택] {'있음' if shown else '없음'}")
-    text, tokens, _ = chat([{"role": "system", "content": PROMPT + "\n\n" + context}, {"role": "user", "content": message}],
+    text, tokens, _ = chat([{"role": "system", "content": f"{PROMPT}\n\n[시·군·구 이름] {_places(index)}\n{context}"}, {"role": "user", "content": message}],
                            max_tokens=MAX_TOKENS, schema=SCHEMA)
     try:
         reply = llm.read_json(text)
@@ -225,9 +235,10 @@ def parse(index, message: str, state: dict, asked: str | None, chat, shown: bool
 
     new, dropped, heard, place = state, [], {}, ""
     target = reply.get("target")
-    if isinstance(target, dict) and isinstance(target.get("value"), str) and target["value"] in conditions.TARGETS and supported("target", target):
-        if target["value"] != state["target"]:
-            new = _change_target(state, target["value"])
+    if isinstance(target, dict) and isinstance(target.get("value"), str) and target["value"] in conditions.TARGETS and supported("target", target) and target["value"] != state["target"]:
+        if asks_about_cards:                     # "엄마도 이거 돼요?"는 엄마의 혜택을 새로 찾는 말이 아니고, 그 말의 나이도 내 나이가 아니다
+            return Update(state, "detail", tokens=tokens)
+        new = _change_target(state, target["value"])
     removed = [name for name in _list(reply.get("remove")) if name in REMOVABLE]
     for name in removed:
         new = _without_topic(new) if name == "topic" else without(new, name)
@@ -236,22 +247,25 @@ def parse(index, message: str, state: dict, asked: str | None, chat, shown: bool
         if not isinstance(entry, dict):
             continue
         changed = _with_fact(index, new, name, entry.get("value")) if supported(name, entry) else None
-        if name == "region" and changed is None and supported(name, entry) and isinstance(where := entry.get("value"), dict):
-            place = str(where.get("sigungu") or where.get("sido") or "").strip()[:conditions.MAX_WORD]
+        if name == "region" and supported(name, entry) and isinstance(where := entry.get("value"), dict) and isinstance(where.get("sigungu"), str):
+            said_name = where["sigungu"].strip()
+            place = "" if changed and changed["region"][1] == said_name else said_name[:conditions.MAX_WORD]
         if changed is None:
             dropped.append(name)
         else:
             new, heard[name] = changed, entry.get("value")
     if "income" in heard and "earnings" in heard and new["income"] is None:      # 가족 수를 몰라 금액을 쓸 수 없으면 함께 말한 비율을 쓴다
         new = _with_fact(index, new, "income", heard["income"])
-    if new["topic_from"] and not new["status"].get(new["topic_from"]):
+    if new["topic_from"] and not conditions.statuses(new).get(new["topic_from"]):
         new = _without_topic(new)
 
     if not asks_about_cards:                     # 화면의 혜택을 묻는 말은 새로 찾는 말이 아니다
         topic, need, source = (reply.get(name) for name in ("topic", "need", "topic_from"))
         if isinstance(topic, str) and topic.strip():
             new = {**new, "topic": topic, "terms": _list(reply.get("terms")), "names": _list(reply.get("names")), "need": message, "life": reply.get("life"),
-                   "topic_from": source if isinstance(source, str) and new["status"].get(source) else ""}
+                   "topic_from": source if isinstance(source, str) and conditions.statuses(new).get(source) else ""}
+        elif reply.get("life") in conditions.LIVES:
+            new = {**new, "life": reply["life"]}
         if new["topic"] and isinstance(need, str) and need.strip() and _numbers(need) <= _numbers(message + state["need"]):
             new = {**new, "need": need}
     new = conditions.clean_state(new)

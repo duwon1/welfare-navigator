@@ -120,20 +120,22 @@ def _listen(index, chat, message: str, before: dict, asked: str | None, shown: b
     state, notices = update.state, []
     skipped = [questions.FIELD_OF.get(name, name) for name in update.removed if name != "topic"] + ([asked] if update.skip else [])
     state = conditions.clean_state({**state, "skipped": [*state["skipped"], *skipped], "asked": state["asked"] if asked else 0})
-    if update.intent != "search":
-        return (state if update.intent == "detail" else before), update.intent, update.tokens, []
+    if update.intent not in ("search", "detail"):
+        return before, update.intent, update.tokens, []
     if state["target"] != before["target"]:
         cleared = before["age"] or before["status"] or before["income"] or before["household"] or before["earnings"] is not None
         notices.append(f"이제 {conditions.TARGETS[state['target']]}의 혜택을 찾아요." + (" 나이와 하는 일 같은 조건은 비웠어요." if cleared else ""))
     if state["earnings"] is not None and state["earnings"] != before["earnings"]:      # 내 월급만 말했을 수 있다
         heard = f"월 {state['earnings']:,}만원을 가족 모두의 소득으로 볼게요." if state["earnings"] else "가족 모두 소득이 없는 것으로 볼게요."
         notices.append(heard + " 다른 소득이 있으면 모두 더한 금액으로 다시 말씀해 주세요.")
-    if update.place:
+    if update.place and "region" in update.dropped:
         notices.append(f"‘{update.place}’가 어디인지 찾지 못했어요. ‘서울 중구’처럼 시·도를 함께 말씀해 주세요.")
+    elif update.place:
+        notices.append(f"‘{update.place}’는 목록에서 찾지 못해 {state['region'][0]}로 찾았어요. 시·군·구 이름을 다시 말씀해 주시면 더 좁혀 드릴게요.")
     words, old = (list(dict.fromkeys(s["terms"] + s["names"])) for s in (state, before))
     if words and words != old:
         notices.append(", ".join(f"‘{w}’" for w in words) + " 같은 말로도 찾아봤어요.")
-    return state, "search", update.tokens, notices
+    return state, update.intent, update.tokens, notices
 
 
 def turn(data: dict) -> dict:
@@ -193,7 +195,7 @@ def turn(data: dict) -> dict:
         question = questions.choose(index, state)
         asking = _question_text(question, state) if question else ""
         if question:
-            state = result["state"] = {**state, "asked": state["asked"] + (question.field != "topic")}      # 무엇을 찾는지 묻는 것은 세지 않는다
+            state = result["state"] = {**state, "asked": state["asked"] + (question.field not in ("topic", asked))}      # 무엇을 찾는지 묻는 것과 답을 못 들어 또 묻는 것은 세지 않는다
             result["question"] = {"field": question.field, "text": asking, "options": question.options,
                                   "change": question.change, "candidates": question.candidates}
         result["total"], best, maybe, care = total, [], [], ""

@@ -19,8 +19,18 @@ def _calls(tree):
     return (n for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute))
 
 
+# 한글이 든 목록과 표. 공공데이터의 칸 값, 화면에 적는 말, 버튼, AI에게 고르게 하는 값뿐이다. 글에서 찾을 낱말을 여기에 더하지 않는다
+TABLES = {"regions.py": {"SIDO_ALIASES", "LOCAL_TYPES", "SIDO_TYPES", "NATIONAL_TYPES"}, "conditions.py": {"TARGETS", "STATUS", "FIELD_LABELS"}, "questions.py": {"OPTIONS", "FAMILY"},
+          "chatbot.py": {"QUESTION_TEXT"}, "cards.py": {"KINDS", "HOW", "DEADLINE"}, "facts.py": {"PER", "ENDS", "BASIC_LIMITS", "UNITS"},
+          "understand.py": {"ASKED", "FACTS"}, "picker.py": {"INCOME", "DIRECT, SIMILAR"}, "reader.py": {"SOURCES", "RECORD"}}
+
+
 def _texts(node):
     return [c.value for c in ast.walk(node) if isinstance(c, ast.Constant) and isinstance(c.value, str)]
+
+
+def _table_parts(tree):
+    return [n for top in tree.body if isinstance(top, ast.Assign) for n in ast.walk(top)]
 
 
 class RoleTests(unittest.TestCase):
@@ -38,8 +48,23 @@ class RoleTests(unittest.TestCase):
                      and any(KOREAN.search(text) for arg in n.args for text in _texts(arg)))]
         self.assertEqual(found, [])
 
+    def test_word_lists_are_only_the_fixed_tables(self):
+        kinds = (ast.Tuple, ast.List, ast.Set, ast.Dict, ast.DictComp, ast.ListComp, ast.Call)
+        for name, tree in FILES.items():
+            top = {ast.unparse(n.targets[0]).strip("()") for n in tree.body if isinstance(n, ast.Assign) and isinstance(n.value, kinds) and any(KOREAN.search(t) for t in _texts(n.value))
+                   and not ast.unparse(n.value).startswith("re.compile")}
+            with self.subTest(file=name):
+                self.assertEqual(top - {"SCHEMA", "_PICK", "_CHECK"}, TABLES.get(name, set()))
+
+    def test_no_function_looks_for_words_in_a_text(self):
+        """any(w in 글 for w in ("대출", "융자"))처럼 함수 안에 적은 낱말 묶음"""
+        found = [(name, ast.unparse(n)[:80]) for name, tree in FILES.items() for n in ast.walk(tree) if isinstance(n, (ast.GeneratorExp, ast.ListComp, ast.SetComp, ast.Compare))
+                 for part in ([g.iter for g in n.generators] if not isinstance(n, ast.Compare) else [c for op, c in zip(n.ops, n.comparators) if isinstance(op, (ast.In, ast.NotIn))])
+                 if isinstance(part, (ast.Tuple, ast.List, ast.Set)) and sum(bool(KOREAN.search(t)) for t in _texts(part)) and n not in _table_parts(tree)]
+        self.assertEqual(found, [])
+
     def test_only_five_files_talk_to_the_ai(self):
-        prompts = {name for name, tree in FILES.items() if any(isinstance(t, ast.Name) and "PROMPT" in t.id for n in ast.walk(tree) if isinstance(n, ast.Assign) for t in n.targets)}
+        prompts = {name for name, tree in FILES.items() if any("너는" in t for t in _texts(tree))}
         self.assertEqual(prompts, AI_FILES)
 
     def test_no_word_list_files(self):

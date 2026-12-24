@@ -81,11 +81,15 @@ class ConfirmTests(unittest.TestCase):
 
     def test_the_kind_sentence_holds_no_facts(self):
         """AI는 공감만 쓴다. 혜택 이름, 숫자, 질문은 코드가 붙이므로 들어 있으면 그 문장을 쓰지 않는다"""
-        for bad in ("매달 20만원이 나와요.", f"{NAMES[1]}도 있어요.", f"{NAMES[5].replace(' ', '')}를 보세요.", "많이 힘드시죠?", "", None, 5, "가" * (confirm.MAX_CARE + 1)):
+        for bad in ("매달 20만원이 나와요.", f"{NAMES[1]}도 있어요.", f"{NAMES[5].replace(' ', '')}를 보세요.", "많이 힘드시죠?", "많이 힘드시죠？", "", None, 5, "가" * (confirm.MAX_CARE + 1)):
             with self.subTest(bad=bad):
                 got = self.check([3, 2, 0, 0], bad)
                 self.assertEqual((got.best, got.maybe, got.care), ([PICKS[0]], [PICKS[1]], ""))
         self.assertEqual(self.check([3], " 걱정이 크시겠어요. ").care, "걱정이 크시겠어요.")
+
+    def test_ai_reads_the_text_to_the_end(self):
+        self.check([3], index=gov.GovIndex([item(0, benefit="가" * 990 + "끝부분", target="나" * 990 + "마지막")]), picks=PICKS[:1], pool=PICKS[:1])
+        self.assertTrue("끝부분" in self.sent and "마지막" in self.sent)
 
     def test_ai_is_told_today_and_the_deadline(self):
         """날짜를 모르면 이미 끝난 사업을 가려낼 수 없다"""

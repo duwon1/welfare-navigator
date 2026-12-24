@@ -243,6 +243,11 @@ class TurnTests(TurnBase):
         self.assertNotIn("region", r["state"]["skipped"])
         self.assertIn("‘중구’가 어디인지 찾지 못했어요. ‘서울 중구’처럼 시·도를 함께 말씀해 주세요.", r["notices"])
 
+    def test_a_city_that_is_not_on_the_list_is_told(self):
+        r = self.turn({"message": "인천 서구요", "state": state(topic="월세")}, understood(region={"value": {"sido": "인천", "sigungu": "서구"}, "quote": "인천 서구"}), picked(1))
+        self.assertEqual(r["state"]["region"], ["인천광역시", ""])
+        self.assertIn("‘서구’는 목록에서 찾지 못해 인천광역시로 찾았어요. 시·군·구 이름을 다시 말씀해 주시면 더 좁혀 드릴게요.", r["notices"])
+
     def test_a_question_answered_with_another_fact_is_asked_again(self):
         """"어디에 사세요?"에 "저 45살이에요"라고 하면 나이를 받고, 사는 곳은 남겨 둔다"""
         before = state(topic="월세", asked=1)
@@ -257,7 +262,7 @@ class TurnTests(TurnBase):
     def test_asking_back_does_not_lose_the_question(self):
         """"나이는 왜 물어보세요?"라고 했다고 나이를 영영 묻지 않으면 안 된다"""
         r = self.turn({"message": "나이는 왜 물어보세요?", "state": state(topic="월세", asked=1), "asked": "age"}, understood(), picked(1))
-        self.assertEqual((r["state"]["skipped"], r["question"]["field"]), ([], "age"))
+        self.assertEqual((r["state"]["skipped"], r["question"]["field"], r["state"]["asked"]), ([], "age", 1))      # 같은 질문을 또 하는 것은 세지 않는다
 
     def test_another_situation_counts_as_the_answer(self):
         """"지금 어떤 상황이세요?"에 "아파서 쉬어요"라고 했는데 같은 질문을 또 하지 않는다"""
@@ -295,8 +300,13 @@ class TurnTests(TurnBase):
 
     def test_a_question_about_the_cards_keeps_the_screen_and_the_new_condition(self):
         r = self.turn({"message": "저 62살인데 이거 어디서 신청해요?", "state": state(topic="월세"), "shown": ["y1"]},
-                      understood(intent="detail", age={"value": {"born": 0, "low": 62, "high": 62}, "quote": "62살"}), (json.dumps({"number": 1, "asks_eligibility": False, "quote": "주민센터 방문", "answer": "주민센터에서 신청하세요."}, ensure_ascii=False), 20, "m"))
+                      understood(intent="detail", age={"value": {"born": None, "low": 62, "high": 62}, "quote": "62살"}), (json.dumps({"number": 1, "asks_eligibility": False, "quote": "주민센터 방문", "answer": "주민센터에서 신청하세요."}, ensure_ascii=False), 20, "m"))
         self.assertEqual((r["state"]["age"], r["keep"], r["hits"]), ([62, 62], True, []))
+
+    def test_what_was_heard_with_a_question_about_the_cards_is_told(self):
+        r = self.turn({"message": "월 250 버는데 이거 어디서 신청해요?", "state": state(topic="월세"), "shown": ["y1"]},
+                      understood(intent="detail", earnings={"value": [{"amount": 250, "per": "month"}], "quote": "월 250"}), ("{}", 20, "m"))
+        self.assertTrue(any("월 250만원" in n for n in r["notices"]))
 
     def test_detail_question_uses_only_shown_benefits(self):
         r = self.turn({"message": "그건 어디서 신청해?", "state": state(topic="월세"), "shown": ["y1"]},

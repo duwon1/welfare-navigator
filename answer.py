@@ -9,6 +9,7 @@ import cards
 import llm
 
 MAX_TOKENS = 1200          # 생각하는 데 쓰는 토큰까지 들어간다
+MAX_TARGET = 300           # 말풍선에 보여 줄 지원 대상의 길이
 SEE_CARD = "정확한 내용은 카드의 '자세히 보기'나 문의처에서 확인해 주세요."
 CANNOT_JUDGE = "받을 수 있는지는 제가 판단할 수 없어요."
 CLOSED = "지금은 접수가 끝났을 수 있어요."
@@ -30,11 +31,16 @@ def _squash(text: str) -> str:
 
 
 def _numbers(text: str) -> set[str]:
-    return set(re.findall(r"\d+", text))
+    """'1,200,000'과 '1.5'처럼 이어 쓴 숫자는 하나로 본다."""
+    return {n.replace(",", "").strip(".") for n in re.findall(r"\d[\d,.]*", text)}
 
 
 def _target(item: dict) -> str:
     return "" if item.get("source") == "복지로" else " ".join(item["target"].split())      # 복지로의 대상 칸은 검색용 주제다
+
+
+def _cut(text: str) -> str:
+    return text if len(text) <= MAX_TARGET else text[:MAX_TARGET].rstrip() + "…"
 
 
 def _row(item: dict) -> str:
@@ -46,7 +52,7 @@ def _say(item: dict | None, row: str, given: dict) -> str:
     quote, text = (given[name].strip() if isinstance(given.get(name), str) else "" for name in ("quote", "answer"))
     if given.get("asks_eligibility") is True:
         target = _target(item) if item else ""
-        return f"{CANNOT_JUDGE} 자료에 적힌 대상은 이렇습니다. “{target}”" if target else f"{CANNOT_JUDGE} {SEE_CARD}"
+        return f"{CANNOT_JUDGE} 자료에 적힌 대상은 이렇습니다. “{_cut(target)}”" if target else f"{CANNOT_JUDGE} {SEE_CARD}"
     if not quote or _squash(quote) not in _squash(row):
         return SEE_CARD
     return text if text and _numbers(text) <= _numbers(quote) else f"자료에는 이렇게 적혀 있어요. “{quote}”"

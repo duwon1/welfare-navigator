@@ -82,23 +82,27 @@ def office(it: dict) -> str:
     return it["org"].split(" ")[0] if it["org_type"] == "중앙행정기관" else _squash(it["org"])
 
 
-def load_index() -> "GovIndex | None":
-    """정부24(공공서비스 API) + 복지로 목록 API 수집본에 AI가 읽어 둔 것을 붙여 색인한다. 수집 파일이 없으면 None.
-    이름과 기관이 똑같거나 AI가 같은 혜택이라고 읽은 것은 하나로 합치고 조회수를 더한다."""
-    if not DATA_PATH.exists() and not BOKJIRO_PATH.exists():
-        return None
-    kept, date = {}, ""
-    for path, source in ((DATA_PATH, "정부24"), (BOKJIRO_PATH, "복지로")):   # 설명이 자세한 정부24를 우선
-        if not path.exists():
-            continue
-        data = json.loads(path.read_text(encoding="utf-8"))
-        date = date or data.get("collected_at", "")
-        for it in data["items"]:
+def merge(sources: list[tuple[str, list[dict]]]) -> list[dict]:
+    """[(출처, 혜택들)]을 한 목록으로. 이름과 기관이 똑같은 혜택은 앞의 것 하나로 합치고 조회수를 더한다."""
+    kept: dict[tuple[str, str], dict] = {}
+    for source, items in sources:
+        for it in items:
             it.setdefault("source", source)
             first = kept.setdefault((_squash(it["name"]), _squash(it["org"])), it)
             if first is not it:
                 first["views"] += it["views"]
-    items, places = list(kept.values()), cities(list(kept.values()))
+    return list(kept.values())
+
+
+def load_index() -> "GovIndex | None":
+    """정부24(공공서비스 API) + 복지로 목록 API 수집본에 AI가 읽어 둔 것을 붙여 색인한다. 수집 파일이 없으면 None.
+    AI가 같은 혜택이라고 읽은 것도 하나로 합친다."""
+    if not DATA_PATH.exists() and not BOKJIRO_PATH.exists():
+        return None
+    data = {source: json.loads(path.read_text(encoding="utf-8")) for source, path in (("정부24", DATA_PATH), ("복지로", BOKJIRO_PATH)) if path.exists()}      # 설명이 자세한 정부24를 우선
+    date = next(filter(None, (one.get("collected_at", "") for one in data.values())), "")
+    items = merge([(source, one["items"]) for source, one in data.items()])
+    places = cities(items)
     read = json.loads(READ_PATH.read_text(encoding="utf-8"))["records"] if READ_PATH.exists() else {}
     for it in items:
         it["facts"] = facts.check(it, read.get(it["id"]), places)

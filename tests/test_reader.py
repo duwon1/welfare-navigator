@@ -31,7 +31,7 @@ class ReadTests(unittest.TestCase):
         items = [item("a"), item("b", "난방비 지원")]
         got = self.read(items, [row(2, say=["보일러"]), row(1), row(9), row(True), "x"])
         self.assertEqual({i: r["say"] for i, r in got.items()}, {"a": ["방값"], "b": ["보일러"]})
-        self.assertEqual(got["a"]["key"], reader.key(items[0]))
+        self.assertEqual(got["a"]["key"], reader.key(items[0], []))
         self.assertIn("[혜택 1] 월세 지원", self.sent)
         self.assertEqual(self.options["schema"], reader.SCHEMA)
 
@@ -60,15 +60,23 @@ class ReadTests(unittest.TestCase):
 class PlanTests(unittest.TestCase):
     def test_national_benefits_first_then_the_most_viewed(self):
         items = [item("local", org="경기도 부천시", org_type="시군구", views=900), item("low", views=1), item("high", views=5), item("local2", org="경기도 부천시", org_type="시군구", views=950)]
-        self.assertEqual([it["id"] for it in reader.unread(items, {})], ["high", "low", "local2", "local"])
+        self.assertEqual([it["id"] for it in reader.unread(items, {}, reader.Similar([]))], ["high", "low", "local2", "local"])
 
     def test_only_new_or_changed_texts_are_read(self):
         old = [item("a"), item("b")]
-        done = {it["id"]: {"key": reader.key(it)} for it in old}
-        self.assertEqual(reader.unread(old, done), [])
-        self.assertEqual([it["id"] for it in reader.unread([item("a", views=99), item("b", benefit="바뀐 내용"), item("c")], done)], ["b", "c"])      # 조회수는 글이 아니다
+        done = {it["id"]: {"key": reader.key(it, [])} for it in old}
+        none = reader.Similar([])
+        self.assertEqual(reader.unread(old, done, none), [])
+        self.assertEqual([it["id"] for it in reader.unread([item("a", views=99), item("b", benefit="바뀐 내용"), item("c")], done, none)], ["b", "c"])      # 조회수는 글이 아니다
         with mock.patch.object(reader, "PROMPT", "새 지시문"):
-            self.assertEqual(len(reader.unread(old, done)), 2)
+            self.assertEqual(len(reader.unread(old, done, none)), 2)
+
+    def test_read_again_when_a_similar_benefit_appears(self):
+        """정부24에 같은 혜택이 나중에 올라오면 같은 것인지 다시 물어야 한다"""
+        ours = item("w", "청년월세 지원사업", source="복지로")
+        done = {"w": {"key": reader.key(ours, [])}}
+        self.assertEqual(reader.unread([ours], done, reader.Similar([])), [])
+        self.assertEqual(reader.unread([ours], done, reader.Similar([item("g", "청년월세 지원")])), [ours])
 
 
 class MainTests(unittest.TestCase):
@@ -80,13 +88,13 @@ class MainTests(unittest.TestCase):
             items = [{k: v for k, v in item(f"{source}{n}", f"혜택 {source} {n}", views=n).items() if k != "source"} for n in range(12)]
             (self.data / name).write_text(json.dumps({"items": items}), encoding="utf-8")
 
-    def run_main(self, calls="300", fail_after=99):
+    def run_main(self, calls="300", fail_after=99, broken=()):
         count = 0
 
         def chat(messages, **kwargs):
             nonlocal count
             count += 1
-            if count > fail_after:
+            if count > fail_after or any(f"] {name}\n" in messages[-1]["content"] for name in broken):
                 raise llm.LLMUnavailable("한도")
             numbers = [int(line.split("]")[0][4:]) for line in messages[-1]["content"].splitlines() if line.startswith("[혜택 ")]
             return json.dumps({"records": [row(n) for n in numbers]}, ensure_ascii=False), 9, "m"
@@ -111,6 +119,23 @@ class MainTests(unittest.TestCase):
         with mock.patch.object(reader, "BATCH", 5):
             calls, records = self.run_main(fail_after=1)
         self.assertEqual((len(records), calls), (5, 1 + reader.GIVE_UP))
+
+    def test_a_benefit_that_cannot_be_read_does_not_block_the_others(self):
+        """늘 실패하는 글이 앞자리를 차지하면 날마다 거기서 멈춘다"""
+        broken = ("혜택 g 11", "혜택 g 1", "혜택 w 5")
+        with mock.patch.object(reader, "BATCH", 5):
+            for _ in range(4):
+                records = self.run_main(broken=broken)[1]
+        self.assertEqual({f"{s}{n}" for s in "gw" for n in range(12)} - set(records), {"g11", "g1", "w5"})
+
+    def test_a_day_without_the_ai_does_not_change_the_order(self):
+        self.run_main(fail_after=0)
+        with mock.patch.object(reader, "BATCH", 12):
+            self.assertEqual(self.run_main()[0], 2)            # 낱개로 다시 읽느라 횟수를 쓰지 않는다
+
+    def test_exact_duplicates_are_read_once(self):
+        (self.data / "bokjiro_services.json").write_text((self.data / "gov24_services.json").read_text(encoding="utf-8").replace('"id": "g', '"id": "w'), encoding="utf-8")
+        self.assertEqual(len(self.run_main()[1]), 12)
 
     def test_stops_when_the_time_is_up_and_saves(self):
         """작업이 시간 초과로 끊기면 읽은 것을 모두 잃는다"""

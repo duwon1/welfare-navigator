@@ -34,6 +34,19 @@ class AnswerTests(unittest.TestCase):
         self.assertEqual(self.ask(answer="6만원을 드려요."), "자료에는 이렇게 적혀 있어요. “세대마다 60,000원 이용권”")
         self.assertEqual(self.ask(quote="주민센터 방문", answer="7월까지 주민센터로 가세요."), "자료에는 이렇게 적혀 있어요. “주민센터 방문”")
 
+    def test_numbers_are_compared_whole(self):
+        """'1,200,000원'을 1과 200과 000으로 쪼개면 '200만원'도 맞는 숫자가 된다"""
+        rent = {**VOUCHER, "benefit": "월 1,200,000원 지원", "deadline": "2026.1.2.까지"}
+        for quote, text, fine in (("월 1,200,000원 지원", "월 200만원을 지원해요.", False), ("월 1,200,000원 지원", "월 1원을 지원해요.", False), ("월 1,200,000원 지원", "월 1200000원을 지원해요.", True),
+                                  ("월 1,200,000원 지원", "월 1,200,000원을 지원해요.", True), ("2026.1.2.까지", "2월 1일까지예요.", False)):
+            with self.subTest(text=text):
+                self.assertEqual(self.ask(items=[rent], quote=quote, answer=text), text if fine else f"자료에는 이렇게 적혀 있어요. “{quote}”")
+
+    def test_a_long_target_is_cut(self):
+        got = self.ask("저도 돼요?", items=[{**VOUCHER, "target": "가" * 900}], asks_eligibility=True)
+        self.assertLess(len(got), 400)
+        self.assertTrue(got.endswith("…”"))
+
     def test_nothing_is_said_without_a_quote_from_the_data(self):
         for wrong in ({"quote": "매달 30만원"}, {"quote": ""}, {"quote": None}, {"number": 2}, {"number": 9}, {"number": "1"}, {"answer": ""}, {"answer": 5, "quote": ""}):
             with self.subTest(wrong=wrong):

@@ -1,19 +1,20 @@
 """AI가 혜택 글을 미리 읽어 금액·기간·소득·지역·찾는 말을 칸에 옮겨 적는다. GitHub Actions가 하루에 한 번 돌린다.
 
 실행: python reader.py   (필요: GEMINI_API_KEY, data/ 의 혜택 자료)
-새로 생기거나 글이 바뀐 혜택만 읽는다. 하루에 부르는 횟수(READ_CALLS)나 시간을 넘기거나 AI를 쓸 수 없으면 읽은 데까지 저장하고 다음 날 잇는다.
+새로 생기거나 글이 바뀐 혜택만 읽는다. 읽지 못한 혜택은 다음에 맨 뒤에서 하나씩 다시 읽어, 다른 혜택을 막지 않게 한다.
+ 하루에 부르는 횟수(READ_CALLS)나 시간을 넘기거나 AI를 쓸 수 없으면 읽은 데까지 저장하고 다음 날 잇는다.
 AI가 적은 것을 그대로 저장한다. 검사는 쓸 때 facts.py 가 한다.
 """
 import hashlib
 import json
 import os
 import time
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 
 import facts
 import llm
-from gov import _grams, office
+from gov import _grams, merge, office
 from regions import NATIONAL_TYPES, SIDO_ALIASES
 
 DATA = Path(__file__).parent / "data"
@@ -83,9 +84,9 @@ RECORD = _table(number=INT,
 SCHEMA = _table(records=_list(RECORD))
 
 
-def key(item: dict) -> str:
-    """글이나 지시문이 바뀌면 달라지는 값. 달라졌으면 다시 읽는다."""
-    return hashlib.sha256((PROMPT + facts.source(item)).encode()).hexdigest()[:16]
+def key(item: dict, similar: list[dict]) -> str:
+    """글이나 지시문, 비슷한 혜택이 바뀌면 달라지는 값. 달라졌으면 다시 읽는다."""
+    return hashlib.sha256("\n".join([PROMPT, facts.source(item), *(it["id"] for it in similar)]).encode()).hexdigest()[:16]
 
 
 class Similar:
@@ -126,39 +127,48 @@ def read(items: list[dict], similar: Similar, chat) -> dict[str, dict]:
         n = row.get("number") if isinstance(row, dict) else None
         if type(n) is int and 1 <= n <= len(items):
             same, options = row.get("same"), near[n - 1]
-            found[items[n - 1]["id"]] = {**{k: v for k, v in row.items() if k != "number"}, "key": key(items[n - 1]),
+            found[items[n - 1]["id"]] = {**{k: v for k, v in row.items() if k != "number"}, "key": key(items[n - 1], options),
                                          "same": options[same - 1]["id"] if type(same) is int and 1 <= same <= len(options) else ""}
     return found
 
 
-def unread(items: list[dict], done: dict) -> list[dict]:
+def unread(items: list[dict], done: dict, similar: Similar) -> list[dict]:
     """아직 읽지 않았거나 글이 바뀐 혜택. 전국 혜택을 먼저, 그다음은 많이 찾는 것부터"""
-    left = [it for it in items if done.get(it["id"], {}).get("key") != key(it)]
+    left = [it for it in items if done.get(it["id"], {}).get("key") != key(it, similar.to(it))]
     return sorted(left, key=lambda it: (it["org_type"] not in NATIONAL_TYPES, -it["views"], it["id"]))
 
 
 def main() -> None:
     llm.TIMEOUT = TIMEOUT
-    items = [{**it, "source": source} for name, source in SOURCES for it in json.loads((DATA / name).read_text(encoding="utf-8"))["items"]]
+    items = merge([(source, json.loads((DATA / name).read_text(encoding="utf-8"))["items"]) for name, source in SOURCES])
     path, ids = DATA / "readings.json", {it["id"] for it in items}
-    before = json.loads(path.read_text(encoding="utf-8"))["records"] if path.exists() else {}
-    done = {i: record for i, record in before.items() if i in ids}
-    left, similar, calls, failed, began = unread(items, done), Similar(items), 0, 0, time.monotonic()
+    before = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    done = {i: record for i, record in before.get("records", {}).items() if i in ids}
+    tried = Counter({i: n for i, n in before.get("tried", {}).items() if i in ids})      # 읽지 못한 횟수
+    similar = Similar(items)
+    left = unread(items, done, similar)
     print(f"혜택 {len(items):,}개 가운데 읽을 것 {len(left):,}개 (글이 바뀐 것 {sum(it['id'] in done for it in left):,}개)")
-    for start in range(0, len(left), BATCH):
+    fresh, again = [it for it in left if not tried[it["id"]]], sorted((it for it in left if tried[it["id"]]), key=lambda it: tried[it["id"]])
+    calls, failed, waiting, began = 0, 0, [], time.monotonic()
+    for batch in [fresh[n:n + BATCH] for n in range(0, len(fresh), BATCH)] + [[it] for it in again]:
         if calls >= int(os.getenv("READ_CALLS") or 300) or failed >= GIVE_UP or time.monotonic() - began > MAX_SECONDS:
             break
         calls += 1
         try:
-            got = read(left[start:start + BATCH], similar, llm.chat)
+            got = read(batch, similar, llm.chat)
         except llm.LLMUnavailable as e:
             print(f"읽지 못함: {e}")
             got = {}
-        failed = 0 if got else failed + 1
-        done.update(got)
+        waiting += [it["id"] for it in batch if it["id"] not in got]
+        if got:                                   # 다른 글은 읽혔으니 AI가 아니라 그 글이 문제다
+            done.update(got)
+            tried.update(waiting)
+            failed, waiting = 0, []
+        else:
+            failed += 1
         time.sleep(REST)
-    path.write_text(json.dumps({"records": done}, ensure_ascii=False), encoding="utf-8")
-    print(f"AI를 {calls}번 불렀고, 읽어 둔 혜택은 {len(done):,}개입니다. 남은 것 {len(unread(items, done)):,}개")
+    path.write_text(json.dumps({"records": done, "tried": {i: n for i, n in tried.items() if i not in done}}, ensure_ascii=False), encoding="utf-8")
+    print(f"AI를 {calls}번 불렀고, 읽어 둔 혜택은 {len(done):,}개입니다. 남은 것 {len(unread(items, done, similar)):,}개, 그중 전에 읽지 못한 것 {sum(i not in done for i in tried):,}개")
 
 
 if __name__ == "__main__":

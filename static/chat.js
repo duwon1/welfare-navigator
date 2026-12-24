@@ -37,7 +37,7 @@ function without(base, field) {
   /* understand.py 의 without 과 같은 규칙이다 */
   if (field === 'earnings' || field === 'income') next.earnings = next.income = next.percent = null;
   if (['household', 'single_household'].includes(field) && (base.percent === null || base.earnings !== null)) next.income = next.percent = null;      // 가족 수에 맞춘 구간. 말한 비율은 남긴다
-  if (base.topic_from === field) Object.assign(next, { topic: '', terms: [], names: [], need: '', life: '', topic_from: '' });      // 상황에서 나온 주제
+  if (base.topic_from && (base.topic_from === field || (field === 'household' && base.topic_from === 'single_household'))) Object.assign(next, { topic: '', terms: [], names: [], need: '', life: '', topic_from: '' });      // 상황에서 나온 주제
   return next;
 }
 const ageText = ([low, high]) => low === high ? `${low}세` : high >= 120 ? `${low}세 이상` : low === 0 ? `${high}세 이하` : `${low}~${high}세`;
@@ -64,7 +64,8 @@ function drawBar() {
 }
 $('target').addEventListener('change', e => {
   const target = e.target.value;
-  ask({ state: { ...EMPTY, target, region: state.region, topic: state.topic, terms: state.terms, names: state.names, life: state.life } }, `${CONFIG.targets[target]}의 혜택 찾기`);
+  const kept = state.topic_from ? {} : { topic: state.topic, terms: state.terms, names: state.names, life: state.life };      // 앞사람의 상황에서 나온 주제는 남기지 않는다
+  ask({ state: { ...EMPTY, target, region: state.region, ...kept } }, `${CONFIG.targets[target]}의 혜택 찾기`);
 });
 /* 닫힌 선택 칸에서 화살표를 누르면 윈도는 바로 다음 것을 고른다. 고르기도 전에 찾지 않게 목록부터 연다 */
 $('target').addEventListener('keydown', e => {
@@ -285,7 +286,7 @@ async function ask(body, say, mine) {
     drawBar(); toBottom();
     return;
   }
-  const waiting = data.keep || !data.question && JSON.stringify(state) === JSON.stringify(data.state);      // 화면의 혜택을 묻는 말, 되묻기, "고마워요": 앞의 질문은 아직 답을 기다린다
+  const waiting = data.keep || !data.question && JSON.stringify({ ...state, need: '' }) === JSON.stringify({ ...data.state, need: '' });      // 화면의 혜택을 묻는 말, 되묻기, "고마워요": 앞의 질문은 아직 답을 기다린다
   document.querySelectorAll('.answers').forEach(b => { if (!waiting || b.querySelector('.retry')) b.remove(); });      // 지난 질문의 버튼은 없앤다
   const facts = s => JSON.stringify([s.target, s.region, s.age, s.status, s.household, s.earnings, s.income, s.topic]);
   const changed = facts(state) !== facts(data.state);

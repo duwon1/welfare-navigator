@@ -15,6 +15,7 @@ BASIC_LIMITS = {"생계급여": 32, "의료급여": 40, "주거급여": 48}     
 UNITS = {"": 1, "천": 1_000, "만": 10_000, "십만": 100_000, "백만": 1_000_000, "천만": 10_000_000, "억": 100_000_000}
 _MONEY = re.compile(r"(\d[\d,]*(?:\.\d+)?)(천만|백만|십만|억|만|천)?")
 MAX_SAY, MAX_WORDS = 5, 20
+MIN_QUOTE = 2              # 한 글자는 어디에나 있어 근거가 되지 않는다
 
 
 def _squash(text) -> str:
@@ -40,38 +41,47 @@ def _won(won: int) -> str:
     return " ".join(filter(None, [f"{eok}억" if eok else "", f"{man:,}만" if man else ""])) + "원"
 
 
-def _day(value) -> str:
+def _day(value, quote: str) -> str:
+    """실제 있는 날이고, 그 해와 달이 옮겨 적은 글에 있을 때만 받는다."""
     try:
-        return date.fromisoformat(value).isoformat()
+        day = date.fromisoformat(value)
     except (TypeError, ValueError):
         return ""
+    numbers = {int(n) for n in re.findall(r"\d+", quote)}
+    return day.isoformat() if f"{day:%Y%m%d}" in _squash(quote) or ({day.year, day.year % 100} & numbers and day.month in numbers) else ""
+
+
+def _pick(table, value):
+    """표에 있는 값이면 그 값, 아니면 None. AI가 모양을 어겨 목록 같은 것을 적어도 멈추지 않는다."""
+    return value if isinstance(value, str) and value in table else None
 
 
 def check(item: dict, record, cities: set[tuple[str, str]]) -> dict:
     record = record if isinstance(record, dict) else {}
-    text = _squash(source(item))
+    text = _squash(source(item)) if record else ""
     part = lambda name: value if isinstance(value := record.get(name), dict) else {}
-    written = lambda given: bool(_squash(given.get("quote"))) and _squash(given["quote"]) in text
+    rows = lambda name: value if isinstance(value := record.get(name), list) else []
+    written = lambda given: len(quote := _squash(given.get("quote"))) >= MIN_QUOTE and quote in text
 
-    gets = {}                                     # 금액 → 이름표. 신청한 사람이 받는 돈이 하나일 때만 보인다
-    for row in record["money"] if isinstance(record.get("money"), list) else []:
+    gets = {}                                     # (금액, 얼마마다) → 이름표. 신청한 사람이 받는 돈이 하나일 때만 보인다
+    for row in rows("money"):
         if isinstance(row, dict) and row.get("kind") == GETS:
-            ok = type(row.get("won")) is int and row.get("per") in PER and written(row) and row["won"] in _amounts(row["quote"])
-            label = " ".join(filter(None, [PER[row["per"]], "최대" if row.get("max") is True else ""])) if ok else ""
-            gets.setdefault(row["won"] if ok else None, label or "지원 금액")
-    amount = next(({"label": label, "value": _won(won)} for won, label in gets.items()), None) if len(gets) == 1 and None not in gets else None
+            won, per = row.get("won"), _pick(PER, row.get("per"))
+            ok = type(won) is int and won > 0 and per and written(row) and won in _amounts(row["quote"])
+            gets.setdefault((won, per) if ok else None, ok and (" ".join(filter(None, [PER[per], "최대" if row.get("max") is True else ""])) or "지원 금액"))
+    amount = next(({"label": label, "value": _won(key[0])} for key, label in gets.items()), None) if len(gets) == 1 and None not in gets else None
 
     period, income, area = part("period"), part("income"), part("area")
     limit, over, up_to = None, income.get("over"), income.get("up_to")
-    if income.get("basis") in BASIC_LIMITS and written(income):
-        limit = [0, BASIC_LIMITS[income["basis"]]]
+    if (basis := _pick(BASIC_LIMITS, income.get("basis"))) and written(income):
+        limit = [0, BASIC_LIMITS[basis]]
     elif income.get("basis") == "중위소득" and type(over) is int and type(up_to) is int and 0 <= over < up_to and written(income):
         limit = [over, up_to] if {str(n) for n in (over, up_to) if n} <= set(re.findall(r"\d+", income["quote"])) else None
-    sido, sigungu = SIDO_ALIASES.get(area.get("sido")), area.get("sigungu")
-    known = area.get("only") is True and sido and (sigungu == "" or (sido, sigungu) in cities) and written(area)
-    say = [w.strip() for w in record["say"] if isinstance(w, str) and 0 < len(w.strip()) <= MAX_WORDS] if isinstance(record.get("say"), list) else []
+    sido, sigungu = SIDO_ALIASES.get(_pick(SIDO_ALIASES, area.get("sido"))), area.get("sigungu")
+    known = area.get("only") is True and sido and isinstance(sigungu, str) and (not sigungu or (sido, sigungu) in cities) and written(area)
+    say = [w.strip() for w in rows("say") if isinstance(w, str) and 0 < len(w.strip()) <= MAX_WORDS]
     return {"amount": amount,
-            "last_day": _day(period.get("last_day")) if period.get("repeat") in ENDS and written(period) else "",
+            "last_day": _day(period.get("last_day"), period["quote"]) if _pick(ENDS, period.get("repeat")) and written(period) else "",
             "stopped": period.get("stopped") is True and written(period),
             "income": limit,
             "area": [sido, sigungu] if known else None,

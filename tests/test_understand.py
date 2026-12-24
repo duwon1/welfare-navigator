@@ -225,6 +225,29 @@ class ParseTests(unittest.TestCase):
         update = self.parse("월세는 이제 됐어요", {"topic": None, "remove": ["topic"]}, before)
         self.assertEqual((update.state, update.removed), (state(age=[28, 28]), ["topic"]))
 
+    def test_a_topic_from_living_alone_stays_when_the_family_size_is_heard(self):
+        """가족 수를 알면 '혼자 산다'는 조건은 가족 수 1명으로 바뀐다. 거둔 것이 아니다"""
+        alone = self.parse("혼자 살아서 힘들어요", {"topic": "1인가구 지원", "topic_from": "single_household", "set": [fact("single_household", True, "혼자"), fact("household", 1, "혼자")]}).state
+        self.assertEqual((alone["topic"], alone["household"]), ("1인가구 지원", 1))
+        later = self.parse("부천이요", {"topic": None, "set": [place("경기", "부천시", "부천")]}, alone).state
+        self.assertEqual(later["topic"], "1인가구 지원")
+        self.assertEqual(understand.without(later, "household")["topic"], "")
+        self.assertEqual(self.parse("이제 셋이 살아요", {"topic": None, "set": [fact("household", 3, "셋이")]}, later).state["topic"], "")
+
+    def test_a_topic_from_my_situation_does_not_follow_to_another_person(self):
+        mine = state(topic="임신 지원", topic_from="pregnant", life="birth", status={"pregnant": True}, region=BUCHEON)
+        got = self.parse("이제 아버지 거요", {"topic": None, "target": {"value": "parent", "quote": "아버지"}}, mine).state
+        self.assertEqual(got, state(target="parent", region=BUCHEON))
+
+    def test_asking_about_a_card_for_someone_else_changes_nothing(self):
+        """"엄마도 이거 받을 수 있어요?"는 엄마의 혜택을 새로 찾는 말이 아니고, 그 나이는 내 나이가 아니다"""
+        mine = state(topic="월세", age=[28, 28])
+        update = self.parse("엄마 62살인데 이거 돼요?", {"intent": "detail", "target": {"value": "parent", "quote": "엄마"}, "set": [fact("age", [62, 62], "62살")]}, mine, shown=True)
+        self.assertEqual((update.state, update.intent), (mine, "detail"))
+
+    def test_a_child_story_is_heard_even_without_a_new_topic(self):
+        self.assertEqual(self.parse("고등학생 딸이에요", {"topic": None, "life": "child"}, state(topic="교육비")).state["life"], "child")
+
     def test_whose_life_the_help_is_about(self):
         for life, expected in (("birth", "birth"), ("child", "child"), ("none", ""), ("고양이", ""), (None, "")):
             with self.subTest(life=life):
@@ -234,16 +257,25 @@ class ParseTests(unittest.TestCase):
     def test_region_must_be_on_the_list(self):
         """어느 시·군·구인지는 AI가 적고, 코드는 목록에 있는지만 본다. 시·도를 모르면 짐작하지 않고 되묻는다"""
         for sido, sigungu, expected in (("경기", "부천시", BUCHEON), ("부산", "중구", ["부산광역시", "중구"]), ("서울", "", ["서울특별시", ""]),
-                                        ("모름", "중구", None), ("경기", "분당구", None), ("부산", "부천시", None), ("화성", "", None), ("서울", None, None)):
+                                        ("모름", "중구", None), ("화성", "", None), ("서울", None, None), ("모름", "", None)):
             with self.subTest(sido=sido, sigungu=sigungu):
                 update = self.parse("거기 살아요", {"set": [place(sido, sigungu, "거기")]})
-                self.assertEqual((update.state["region"], update.place), (expected, "" if expected else sigungu or sido))
-        for broken in ("서울", None, 5, []):
+                self.assertEqual((update.state["region"], update.place), (expected, "" if expected else sigungu or ""))
+        for broken in ("서울", None, 5, [], {"sido": ["서울"], "sigungu": ["중구"]}):
             self.assertIsNone(self.parse("거기 살아요", {"set": [fact("region", broken, "거기")]}).state["region"])
+
+    def test_a_known_province_is_kept_when_the_city_is_not_on_the_list(self):
+        for sido, sigungu, expected in (("경기", "분당구", ["경기도", ""]), ("부산", "부천시", ["부산광역시", ""])):
+            update = self.parse("거기 살아요", {"set": [place(sido, sigungu, "거기")]})
+            self.assertEqual((update.state["region"], update.place), (expected, sigungu))
+
+    def test_the_ai_is_given_the_names_on_the_list(self):
+        self.parse("안녕하세요", {"intent": "other"})
+        self.assertIn("경기: 부천시 성남시", str(self.sent))
 
     def test_age_from_the_birth_year_is_worked_out_by_code(self):
         with mock.patch.object(understand.income, "today", return_value=date(2026, 12, 24)):
-            for born, low, high, expected in ((1985, 0, 0, [40, 41]), (2026, 0, 0, [0, 0]), (0, 28, 28, [28, 28]), (0, 50, 59, [50, 59]), (1800, 0, 0, None), (2030, 0, 0, None)):
+            for born, low, high, expected in ((1985, None, None, [40, 41]), (2026, None, None, [0, 0]), (None, 28, 28, [28, 28]), (None, 50, 59, [50, 59]), (None, 0, 0, [0, 0]), (1800, None, None, None), (2030, None, None, None), (None, None, None, None)):
                 with self.subTest(born=born):
                     self.assertEqual(self.parse("그래요", {"set": [fact("age", {"born": born, "low": low, "high": high}, "그래요")]}).state["age"], expected)
 

@@ -10,7 +10,7 @@ from matcher import Hit
 
 SURE, LOOK, BEST = 3, 2, 1      # 위 칸에 올릴 점수, 아래 칸에 둘 점수, 위 칸의 최대 개수
 MAX_TOKENS = 1500               # 생각하는 데 쓰는 토큰까지 들어간다
-MAX_TEXT, MAX_DEADLINE = 350, 80      # 혜택마다 보내는 내용과 대상, 기한의 길이
+MAX_TEXT, MAX_DEADLINE = 1000, 80      # 혜택마다 보내는 내용과 대상, 기한의 길이
 MAX_CARE = 80
 
 PROMPT = """너는 복지 혜택 안내원의 확인 담당이다. 한 사람의 말과 후보 1~4개가 있다. 후보의 내용과 대상을 끝까지 읽고, 정해진 JSON으로 답한다.
@@ -76,7 +76,7 @@ def _squash(text: str) -> str:
 def _care(value, names: list[str]) -> str:
     """숫자, 질문, 혜택 이름이 든 문장은 공감이 아니므로 쓰지 않는다."""
     text = value.strip() if isinstance(value, str) else ""
-    fine = len(text) <= MAX_CARE and "?" not in text and not re.search(r"\d", text) and not any(_squash(name) in _squash(text) for name in names)
+    fine = len(text) <= MAX_CARE and not re.search(r"[?？]", text) and not re.search(r"\d", text) and not any(_squash(name) in _squash(text) for name in names)
     return text if fine else ""
 
 
