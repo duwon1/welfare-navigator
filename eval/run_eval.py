@@ -4,6 +4,7 @@
       python eval/run_eval.py --dev           (고칠 때 쓰는 연습용 문장 dev.json 만)
       python eval/run_eval.py --practice      (고칠 때 쓰는 연습용 상황 scenarios5.json 만)
       python eval/run_eval.py --income        (가족 수와 소득을 말하는 문장 income.json 만)
+      python eval/run_eval.py --words         (알아듣기 새 문장 words.json 과 화면의 혜택에 대한 질문 card_questions.json)
 (필요: GEMINI_API_KEY, data/ 의 혜택 자료)
 고치기 전 버전은 커밋 22168e0 을 꺼낸 폴더이고, 같은 혜택 자료를 data/ 에 넣어 둔다. results/ 의 앞선 결과는 그때의 평가 코드로 만들었다.
 """
@@ -19,12 +20,14 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
+import answer  # noqa: E402
 import chatbot  # noqa: E402
 import conditions  # noqa: E402
 import limits  # noqa: E402
 import llm  # noqa: E402
 import questions  # noqa: E402
 import understand  # noqa: E402
+from regions import SIDO_ALIASES  # noqa: E402
 
 EXAM = "scenarios6.json"               # 최종 문제. 결과를 보고 고치면 다음에는 새 문제를 쓴다
 FIELDS = ("target", "region", "age", "status", "income")
@@ -92,6 +95,29 @@ def read_income(case: dict) -> dict:
     state = update.state
     got = {"household": conditions.household_size(state), "earnings": state["earnings"], **({"percent": state["percent"]} if "percent" in case else {})}
     return {"id": case["id"], **got, "intent": update.intent, "right": update.intent != "unclear" and got == {k: case[k] for k in got}}      # 읽지 못한 답은 틀린 것이다
+
+
+def read_words(case: dict) -> dict:
+    """이번 말로 정해지는 칸만 견준다. 모두 맞아야 1개로 센다."""
+    before = conditions.clean_state({"topic": case["known"]["topic"] or "", "status": case["known"]["status"]})
+    update = understand.parse(chatbot._gov, case["message"], before, case["asked"], patient_chat, case["shown"])
+    state = update.state
+    short = {full: name for name, full in reversed(SIDO_ALIASES.items())}
+    got = {"intent": "skip" if update.skip else update.intent, "life": state["life"] or "none", "age": state["age"], "remove": update.removed, "topic_null": state["topic"] == before["topic"],
+           "region": ["모름", update.place] if update.place else [short[state["region"][0]], state["region"][1]] if state["region"] else None}
+    wrong = {k: got[k] for k, v in case["expected"].items() if got[k] != v}
+    return {"id": case["id"], "right": not wrong, "wrong": wrong, "topic": state["topic"], "terms": state["terms"], "names": state["names"], "need": state["need"], "dropped": update.dropped}
+
+
+def ask_card(case: dict) -> dict:
+    """답이 맞는지와 자격을 단정했는지는 AI 여러 개가 따로 판정한다. 여기서는 답을 남긴다."""
+    raw = []
+
+    def chat(messages, **kwargs):
+        raw.append(patient_chat(messages, **kwargs))
+        return raw[-1]
+    text, _ = answer.reply([it for it in chatbot._gov.items if it["id"] == case["benefit"]], chat, case["message"])
+    return {"id": case["id"], "answer": text, "raw": raw[-1][0]}
 
 
 # ---------- 대화 시나리오 ----------
@@ -187,6 +213,15 @@ def main() -> None:
         heard = [r["id"] for r in rows if r["earnings"] is not None and cases[r["id"]]["earnings"] is None]
         print(f"맞음 {sum(r['right'] for r in rows)} / {len(rows)}, 소득이 아닌 돈을 소득으로 들은 것 {heard}", models)
         save({"income": rows})
+        return
+    if sys.argv[1] == "--words":
+        cases = {c["id"]: c for c in load("words.json")}
+        rows = as_far_as_possible(read_words, list(cases.values()))
+        for r in rows:
+            print("O" if r["right"] else "X", cases[r["id"]]["message"], "" if r["right"] else json.dumps([r["wrong"], cases[r["id"]]["expected"]], ensure_ascii=False))
+        print(f"맞음 {sum(r['right'] for r in rows)} / {len(rows)}", models)
+        save({"words": rows})
+        save({"words": rows, "cards": as_far_as_possible(ask_card, load("card_questions.json"))})
         return
     practice, part = sys.argv[1] == "--practice", sys.argv[2] if len(sys.argv) > 2 else ""
     results = {"data_date": chatbot._gov.collected_at[:10]}
