@@ -99,7 +99,7 @@ def main() -> None:
     got = count(results, key, {name: json.loads((folder / name / "votes.json").read_text(encoding="utf-8")) for name in key})
     print("엉뚱한 혜택을 맞다고 한 수:", got["decoys"], "| 셋이 같은 답: {}/{}".format(*got["same"]))
     for kind, label in (("all", "셋 모두 맞음 (점수)"), ("most", "둘 이상 맞음")):
-        print(label, "|", " | ".join(f"{name} {a}/{b} ({a / (b or 1):.1%})" for name, (a, b) in zip(("가장 맞는 혜택", "보여 준 혜택", "맞는 혜택이 나온 상황", "앞 버전이 보여 준 혜택", "앞 버전의 가장 맞는 혜택", "앞 버전에서 맞는 혜택이 나온 상황"), got[kind].values())))
+        print(label, "|", " | ".join(f"{name} {a}/{b} ({a / b:.1%})" if b else f"{name} 없음" for name, (a, b) in zip(("가장 맞는 혜택", "보여 준 혜택", "맞는 혜택이 나온 상황", "앞 버전이 보여 준 혜택", "앞 버전의 가장 맞는 혜택", "앞 버전에서 맞는 혜택이 나온 상황"), got[kind].values())))
 
 
 if __name__ == "__main__":

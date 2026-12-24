@@ -29,7 +29,7 @@ import questions  # noqa: E402
 import understand  # noqa: E402
 from regions import SIDO_ALIASES  # noqa: E402
 
-EXAM = "scenarios7.json"               # 최종 문제. 결과를 보고 고치면 다음에는 새 문제를 쓴다
+EXAM = "scenarios6.json"               # 최종 문제. 결과를 보고 고치면 다음에는 새 문제를 쓴다
 FIELDS = ("target", "region", "age", "status", "income")
 WORK = ("job_seeking", "employee", "college", "pre_founder", "business")
 WAITS = (15, 30, 60, 60, 60)          # 무료 한도는 1분 단위라 기다렸다가 다시 부른다

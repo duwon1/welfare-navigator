@@ -37,7 +37,8 @@ checks: 모든 후보를 하나씩 확인한다. 칸을 차례로 채운다.
   - "당연하다": 말하지 않았지만 원하는 것으로 보아 틀림없다. 가게 일을 걱정하면 사업자이고, 학비를 걱정하면 학생이다
   - "있을 수 있다": 말하지 않아 모르지만 이런 사정이면 흔하다. 등급, 등록, 가입 기간, 쓴 금액처럼 물어보면 알 수 있는 조건
   - "드문 일이다": 말한 사정만으로는 그렇게 볼 까닭이 없다. 재해, 학대, 갑작스러운 위기, 특정한 병, 특정 직업, 특정 기관의 결정이나 시설 이용
-  - "아니다": 나이·사는 곳·처지가 다르다. 또는 때가 맞지 않다. 미리 막아 주는 것인데 이미 겪었거나, 겪은 뒤에 받는 것인데 아직 겪지 않았거나, 신청할 때가 지났다
+  - "아니다": 나이·사는 곳·처지가 다르다. 또는 때가 맞지 않다. 미리 막아 주는 것인데 이미 겪었거나, 겪은 뒤에 받는 것인데 아직 겪지 않았거나, 이 사람에게는 신청할 수 있는 시기가 지났다
+  - "(접수 끝남)"이 붙었는지는 여기서 따지지 않는다. 그것은 코드가 따로 알린다
 
 care: 사용자의 사정에 공감하는 한 문장. 한국어 존댓말, 80자 안
 - 사정에 대한 말만 쓴다. 혜택의 이름과 내용, 받을 수 있는지, 숫자는 쓰지 않는다. 그것은 이 문장 뒤에 따로 붙는다.
@@ -109,7 +110,7 @@ def check(index, picks: list[Hit], pool: list[Hit], state: dict, message: str, t
     rest = {n: scores.get(n, LOOK if direct else 0) for n in range(1, len(picks) + 1) if n not in best}      # 점수가 없으면 확인하지 못한 것이다
     order = sorted(rest, key=lambda n: (n in closed, -rest[n]))      # 3점을 받고 밀린 것을 앞에, 접수가 끝난 것을 뒤에 둔다
     maybe = [n for n in order if rest[n] >= LOOK]
-    if direct and not best and not maybe:                             # 하나도 안 남으면 주제라도 맞는 것을 둔다. 고르지 않은 검색 결과보다 낫다
+    if direct and not best and not maybe:                             # 하나도 안 남으면 같은 목적인데 드문 처지여야 받는 것이라도 둔다. 고르지 않은 검색 결과보다 낫다
         maybe = [n for n in order if rest[n] == LOOK - 1]
     chosen = [picks[n - 1] for n in best]
     dropped = [h for n, h in enumerate(picks, 1) if n in scores and n not in best and n not in maybe]

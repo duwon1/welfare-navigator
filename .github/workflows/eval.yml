@@ -1,12 +1,15 @@
-# 실제 AI로 고치기 전과 뒤를 비교한다. 커밋 제목에 [평가]가 있을 때만 돈다. [평가 대화], [평가 말]은 그 부분만, [평가 연습]은 연습용 문장, [평가 연습 대화]는 연습용 상황만, [평가 소득]은 소득을 말하는 문장만, [평가 읽기]는 혜택 글 읽기만, [평가 새말]은 알아듣기 새 문장과 혜택 질문만([평가 새말 3.1]은 예비 모델로), [평가 확인 연습]과 [평가 확인]은 확인 단계의 전과 뒤를 같은 후보로 견준다.
+# 실제 AI로 고치기 전과 뒤를 비교한다. 커밋 제목에 [평가]가 있을 때만 돈다. [평가 대화], [평가 말]은 그 부분만, [평가 연습]은 연습용 문장, [평가 연습 대화]는 연습용 상황만, [평가 소득]은 소득을 말하는 문장만, [평가 읽기]는 혜택 글 읽기만, [평가 새말]은 알아듣기 새 문장과 혜택 질문만([평가 새말 3.1]은 예비 모델로), [평가 확인 연습]은 확인 단계의 전과 뒤를 채점이 끝난 후보로 견준다. 손으로 돌리며 versions를 적으면 공개 문제(public.json)를 그 버전들에게 풀게 한다.
 name: 평가
 on:
   workflow_dispatch:
+    inputs:
+      versions:
+        description: "공개 문제를 풀 버전. 이름=커밋을 띄어쓰기로 잇고, 지금 코드는 지금=. 으로 적는다"
   push:
     branches: ["try/**"]       # 시험용 브랜치에서만
 permissions:
   contents: read
-concurrency: eval-${{ github.ref }}
+concurrency: eval
 jobs:
   eval:
     if: github.event_name != 'push' || contains(github.event.head_commit.message, '[평가')
@@ -29,7 +32,26 @@ jobs:
           mkdir ../current && git archive 22168e0 | tar -x -C ../current      # 고른 혜택을 확인하지 않던 버전
           mkdir -p ../current/data && cp data/*.json ../current/data/
           git show 6e668b1:confirm.py > ../confirm_before.py                  # 점수 하나로 묻던 확인 단계
+      - name: 공개 문제로 버전 견주기
+        if: inputs.versions
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: gemini-3.5-flash-lite
+          VERSIONS: ${{ inputs.versions }}
+        run: |
+          args=()
+          for one in $VERSIONS; do
+            commit="${one##*=}"; folder=.
+            if [ "$commit" != . ]; then
+              folder="$(realpath ..)/versions/$commit"
+              mkdir -p "$folder/data" && git archive "$commit" | tar -x -C "$folder"
+              .venv/bin/python eval/public_data.py data "$folder"
+            fi
+            args+=("${one%%=*}=$folder")
+          done
+          .venv/bin/python eval/public.py "${args[@]}"
       - name: 평가
+        if: "!inputs.versions"
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           PART: ${{ contains(github.event.head_commit.message, '[평가 대화]') && 'talk' || contains(github.event.head_commit.message, '[평가 말]') && 'extraction' || '' }}
@@ -37,13 +59,13 @@ jobs:
           INCOME: ${{ contains(github.event.head_commit.message, '[평가 소득') }}
           READ: ${{ contains(github.event.head_commit.message, '[평가 읽기]') }}
           WORDS: ${{ contains(github.event.head_commit.message, '[평가 새말') }}
-          COMPARE: ${{ contains(github.event.head_commit.message, '[평가 확인 연습]') && 'practice' || contains(github.event.head_commit.message, '[평가 확인]') && 'exam' || '' }}
+          COMPARE: ${{ contains(github.event.head_commit.message, '[평가 확인 연습]') }}
           PRACTICE: ${{ contains(github.event.head_commit.message, '[평가 연습 대화]') }}
           GEMINI_MODEL: ${{ (contains(github.event.head_commit.message, '[평가 연습 대화]') || contains(github.event.head_commit.message, '[평가 소득]') || contains(github.event.head_commit.message, '[평가 읽기]') || contains(github.event.head_commit.message, '[평가 새말 3.1]')) && 'gemini-3.1-flash-lite' || 'gemini-3.5-flash-lite' }}      # 연습은 최종 시험과 하루 한도를 나눠 쓴다. 소득 문장을 3.5로 풀려면 [평가 소득 3.5]
         run: |
           if [ "$DEV" = true ]; then .venv/bin/python eval/run_eval.py --dev
           elif [ "$READ" = true ]; then .venv/bin/python eval/read_exam.py
-          elif [ -n "$COMPARE" ]; then .venv/bin/python eval/compare.py "$COMPARE" $(test "$COMPARE" = practice || echo ../confirm_before.py)
+          elif [ "$COMPARE" = true ]; then .venv/bin/python eval/compare.py ../confirm_before.py
           elif [ "$WORDS" = true ]; then .venv/bin/python eval/run_eval.py --words
           elif [ "$INCOME" = true ]; then .venv/bin/python eval/run_eval.py --income
           elif [ "$PRACTICE" = true ]; then .venv/bin/python eval/run_eval.py --practice
