@@ -145,10 +145,14 @@ def turn(data: dict) -> dict:
     return r
 
 
+def kept(r: dict) -> dict:
+    """채점에 쓸 화면. 고른 혜택이 없으면 대신 보이는 혜택을 적고, 앞의 best개가 '가장 맞는 혜택'이다."""
+    return {"hits": [[h["id"], h["name"], h["org"]] for h in r["hits"] + r["maybe"] or r["others"]], "picked": len(r["hits"] + r["maybe"]), "best": 0 if r["loose"] else len(r["hits"]), "checked": r["checked"],
+            "total": r["total"], "loose": r["loose"], "mode": r["mode"]}
+
+
 def run_new(scenario: dict) -> dict:
-    """첫마디로 시작해 봇이 묻는 것에만 답하고, 질문이 끝나면 멈춘다. 고른 혜택이 없으면 화면에 대신 보이는 혜택을 센다. 앞의 best개가 '가장 맞는 혜택'이다."""
-    keep = lambda r: {"hits": [[h["id"], h["name"], h["org"]] for h in r["hits"] + r["maybe"] or r["others"]], "picked": len(r["hits"] + r["maybe"]), "best": 0 if r["loose"] else len(r["hits"]), "checked": r["checked"],
-                      "total": r["total"], "loose": r["loose"], "mode": r["mode"]}
+    """첫마디로 시작해 봇이 묻는 것에만 답하고, 질문이 끝나면 멈춘다."""
     r = first = turn({"message": scenario["first"]})
     talk = [scenario["first"]]
     for _ in range(6):
@@ -162,7 +166,7 @@ def run_new(scenario: dict) -> dict:
         known = facts_for(field, scenario["facts"])          # 버튼을 누르거나 조건을 고친 것과 같다
         talk.append(f"[{field}] {json.dumps(known, ensure_ascii=False) if known else '건너뛰기'}")
         r = turn({"state": questions.apply(state, known or {"skipped": [*state["skipped"], field]})})
-    return {"id": scenario["id"], "first": keep(first), "last": keep(r), "talk": talk,
+    return {"id": scenario["id"], "first": kept(first), "last": kept(r), "talk": talk,
             "state": {k: r["state"][k] for k in (*FIELDS, "topic", "terms", "names")}}
 
 

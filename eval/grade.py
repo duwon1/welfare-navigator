@@ -73,8 +73,10 @@ def count(results: dict, key: dict, votes: dict) -> dict:
             return [sum(said[case, h[0]]) >= need for h in hits]
         rows = [(good(t["id"], t["last"]["hits"][:t["last"]["picked"]]), t["last"]["best"]) for t in results["talks"]]
         top, every = [x for row, best in rows for x in row[:best]], [x for row, _ in rows for x in row]
-        site = [x for case, hits in results.get("current", {}).items() for x in good(case, hits)]
-        return {"top": (sum(top), len(top)), "shown": (sum(every), len(every)), "situations": (sum(any(row) for row, _ in rows), len(rows)), "site": (sum(site), len(site))}
+        site = [(good(case, hits), results.get("current_best", {}).get(case, 0)) for case, hits in results.get("current", {}).items()]
+        site_top, site_all = [x for row, best in site for x in row[:best]], [x for row, _ in site for x in row]
+        return {"top": (sum(top), len(top)), "shown": (sum(every), len(every)), "situations": (sum(any(row) for row, _ in rows), len(rows)), "site": (sum(site_all), len(site_all)),
+                "site_top": (sum(site_top), len(site_top)), "site_situations": (sum(any(row) for row, _ in site), len(site))}
     return {"all": tally(len(GRADERS)), "most": tally(2), "decoys": decoys, "same": (sum(len(set(x)) == 1 for x in said.values()), len(said))}
 
 
@@ -97,7 +99,7 @@ def main() -> None:
     got = count(results, key, {name: json.loads((folder / name / "votes.json").read_text(encoding="utf-8")) for name in key})
     print("엉뚱한 혜택을 맞다고 한 수:", got["decoys"], "| 셋이 같은 답: {}/{}".format(*got["same"]))
     for kind, label in (("all", "셋 모두 맞음 (점수)"), ("most", "둘 이상 맞음")):
-        print(label, "|", " | ".join(f"{name} {a}/{b} ({a / (b or 1):.1%})" for name, (a, b) in zip(("가장 맞는 혜택", "보여 준 혜택", "맞는 혜택이 나온 상황", "지금 사이트가 보여 준 혜택"), got[kind].values())))
+        print(label, "|", " | ".join(f"{name} {a}/{b} ({a / (b or 1):.1%})" for name, (a, b) in zip(("가장 맞는 혜택", "보여 준 혜택", "맞는 혜택이 나온 상황", "앞 버전이 보여 준 혜택", "앞 버전의 가장 맞는 혜택", "앞 버전에서 맞는 혜택이 나온 상황"), got[kind].values())))
 
 
 if __name__ == "__main__":

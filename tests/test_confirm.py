@@ -27,6 +27,14 @@ POOL = [*PICKS, Hit(4, 1.0, {}), Hit(5, 1.0, {})]
 NAMES = [ITEMS[h.idx]["name"] for h in POOL]
 
 
+# 점수마다 AI가 적을 법한 두 판단. 점수는 AI가 매기지 않고 코드가 정한다
+ANSWERS = {3: ("원한 바로 그것", "말했다"), 2: ("일부이거나 같은 목적", "말했다"), 1: ("원한 바로 그것", "말이 없다"), 0: ("다른 것", "말했다")}
+
+
+def row(number, gives, has):
+    return {"number": number, "gets": "", "gives": gives, "needs": "", "has": has}
+
+
 def state(**values):
     return conditions.clean_state({"topic": "생활비", **values})
 
@@ -42,12 +50,25 @@ class ConfirmTests(unittest.TestCase):
 
     def check(self, scores, care="걱정이 크시겠어요.", **kwargs):
         """scores: 후보 번호 순서대로 매긴 점수"""
-        rows = [{"number": n, "outcome": "", "score": s} for n, s in enumerate(scores, 1)]
+        rows = [row(n, *ANSWERS[s]) for n, s in enumerate(scores, 1)]
         return self.check_raw(json.dumps({"want": "", "checks": rows, "care": care}, ensure_ascii=False), **kwargs)
 
     def test_only_sure_ones_go_to_the_top_and_poor_ones_are_dropped(self):
         got = self.check([2, 3, 1, 0])
         self.assertEqual((got.best, got.maybe, got.dropped, got.care, got.tokens, got.done), ([PICKS[1]], [PICKS[0]], PICKS[2:], "걱정이 크시겠어요.", 30, True))
+
+    def test_the_lower_of_the_two_judgements_decides(self):
+        """원한 것이어도 받을 처지가 아니면 보이지 않고, 받을 처지여도 다른 것을 주면 보이지 않는다"""
+        top, maybe, weak, drop = "가장 맞는", "함께", "다른 것이 없을 때만", "버림"
+        table = {("원한 바로 그것", "필요 없음"): top, ("원한 바로 그것", "말했다"): top, ("원한 바로 그것", "그럴 만하다"): top, ("원한 바로 그것", "말이 없다"): weak, ("원한 바로 그것", "아니다"): drop,
+                 ("일부이거나 같은 목적", "필요 없음"): maybe, ("일부이거나 같은 목적", "말했다"): maybe, ("일부이거나 같은 목적", "그럴 만하다"): maybe, ("일부이거나 같은 목적", "말이 없다"): weak, ("일부이거나 같은 목적", "아니다"): drop,
+                 **{("다른 것", has): drop for has in ("필요 없음", "말했다", "그럴 만하다", "말이 없다", "아니다")}}
+        for answer, expected in table.items():
+            with self.subTest(answer):
+                alone = self.check_raw(json.dumps({"checks": [row(1, *answer)], "care": ""}, ensure_ascii=False), picks=PICKS[:1])
+                beside = self.check_raw(json.dumps({"checks": [row(1, *answer), row(2, *ANSWERS[2])], "care": ""}, ensure_ascii=False), picks=PICKS[:2])
+                got = top if beside.best else maybe if PICKS[0] in beside.maybe else weak if alone.maybe else drop
+                self.assertEqual(got, expected)
 
     def test_only_one_at_the_top_and_the_rest_are_not_lost(self):
         """실제 Gemini로 재니 첫째는 95%, 둘째는 89%가 맞았다. 둘째부터는 아래 칸의 맨 앞에 둔다"""
@@ -72,10 +93,10 @@ class ConfirmTests(unittest.TestCase):
                 self.assertEqual((got.best, got.maybe, got.dropped, got.care, got.done), ([], PICKS, [], "", False))
         self.assertEqual((self.check([3]).best, self.check([3]).maybe), (PICKS[:1], PICKS[1:]))      # 점수를 빠뜨린 후보
 
-    def test_strange_scores_count_as_unchecked(self):
-        """없는 번호, 글자 점수, 범위 밖 점수, 같은 번호에 다른 점수"""
-        rows = [{"number": 9, "score": 3}, {"number": True, "score": 3}, "x", {"number": 1, "score": 3}, {"number": 2, "score": "3"},
-                {"number": 3, "score": -1}, {"number": 4, "score": 3}, {"number": 4, "score": 0}]
+    def test_strange_answers_count_as_unchecked(self):
+        """없는 번호, 목록에 없는 값, 빠진 칸, 같은 번호에 다른 판단"""
+        good = ANSWERS[3]
+        rows = [row(9, *good), row(True, *good), "x", row(1, *good), row(2, "아주 좋다", "말했다"), {"number": 3, "gives": good[0]}, row(3, ["다른 것"], "말했다"), row(4, *good), row(4, *ANSWERS[0])]
         got = self.check_raw(json.dumps({"checks": rows, "care": "걱정이 크시겠어요."}, ensure_ascii=False))
         self.assertEqual((got.best, got.maybe, got.dropped), (PICKS[:1], PICKS[1:], []))
 
@@ -124,7 +145,7 @@ class ConfirmTests(unittest.TestCase):
             self.assertEqual(self.check([1, 1], index=index, picks=PICKS[:2], pool=PICKS[:2]).maybe, [PICKS[1], PICKS[0]])
 
     def test_scores_for_numbers_that_do_not_exist_are_not_a_check(self):
-        reply = json.dumps({"want": "", "checks": [{"number": 9, "outcome": "", "score": 3}], "care": "걱정이 크시겠어요."}, ensure_ascii=False)
+        reply = json.dumps({"want": "", "checks": [row(9, *ANSWERS[3])], "care": "걱정이 크시겠어요."}, ensure_ascii=False)
         got = self.check_raw(reply)
         self.assertEqual((got.best, got.maybe, got.done), ([], PICKS, False))
 
@@ -135,6 +156,7 @@ class ConfirmTests(unittest.TestCase):
             self.assertIn(expected, self.sent)
         self.assertNotIn("검색용 주제", self.sent)
         self.assertEqual(self.options["schema"], confirm.SCHEMA)
+        self.assertNotIn("score", str(confirm.SCHEMA))      # 점수는 AI에게 맡기지 않는다
 
 
 if __name__ == "__main__":

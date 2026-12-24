@@ -22,7 +22,7 @@ def _calls(tree):
 # 한글이 든 목록과 표. 공공데이터의 칸 값, 화면에 적는 말, 버튼, AI에게 고르게 하는 값뿐이다. 글에서 찾을 낱말을 여기에 더하지 않는다
 TABLES = {"regions.py": {"SIDO_ALIASES", "LOCAL_TYPES", "SIDO_TYPES", "NATIONAL_TYPES"}, "conditions.py": {"TARGETS", "STATUS", "FIELD_LABELS"}, "questions.py": {"OPTIONS", "FAMILY"},
           "chatbot.py": {"QUESTION_TEXT"}, "cards.py": {"KINDS", "HOW", "DEADLINE"}, "facts.py": {"PER", "BASIC_LIMITS", "UNITS"},
-          "understand.py": {"ASKED", "FACTS"}, "picker.py": {"INCOME", "DIRECT, SIMILAR"}, "reader.py": {"SOURCES", "RECORD"}}
+          "understand.py": {"ASKED", "FACTS"}, "picker.py": {"INCOME", "DIRECT, SIMILAR"}, "reader.py": {"SOURCES", "RECORD"}, "confirm.py": {"GIVES", "HAS"}}
 
 
 def _texts(node):
