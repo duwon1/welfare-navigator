@@ -75,7 +75,7 @@ def check(item: dict, record, cities: set[tuple[str, str]]) -> dict:
     if income.get("for_all") is not True or not written(income):      # 이 기준 없이 받는 길이 있으면 쓰지 않는다
         pass
     elif basis := _pick(BASIC_LIMITS, income.get("basis")):
-        limit = [0, BASIC_LIMITS[basis]]
+        limit = [0, BASIC_LIMITS[basis]] if over == up_to == 0 else None
     elif income.get("basis") == "중위소득" and type(over) is int and type(up_to) is int and 0 <= over < up_to:
         limit = [over, up_to] if {str(n) for n in (over, up_to) if n} <= set(re.findall(r"\d+", income["quote"])) else None
     sido, sigungu = SIDO_ALIASES.get(_pick(SIDO_ALIASES, area.get("sido"))), area.get("sigungu")

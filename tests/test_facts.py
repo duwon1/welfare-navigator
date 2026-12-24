@@ -68,6 +68,7 @@ class FactTests(unittest.TestCase):
                 self.assertIsNone(income(**v))
         for basis, limit in (("생계급여", 32), ("의료급여", 40), ("주거급여", 48)):      # 급여의 비율은 AI에게 받지 않고 표에서 찾는다
             self.assertEqual(income(basis=basis, over=0, up_to=0), [0, limit])
+        self.assertIsNone(income(basis="의료급여", quote="중위소득 60% 초과 100% 이하", over=0, up_to=400))      # 급여만 적는 칸에 %가 있으면 앞뒤가 안 맞는 답이다
 
     def test_area_must_be_on_the_list(self):
         area = lambda **v: check(area={"quote": "계양구 주민", "only": True, "sido": "인천", "sigungu": "계양구", **v})["area"]
