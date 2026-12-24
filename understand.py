@@ -28,7 +28,7 @@ PROMPT = """너는 복지 혜택 챗봇에서 사용자의 말을 조건으로 �
 - target: 혜택을 받을 사람. me(본인) parent(부모, 배우자의 부모) child(자녀) spouse(배우자) family(조부모·형제 등 다른 가족). 다른 사람의 이야기를 꺼내면 반드시 채운다. 여러 사람이 나오면 혜택을 찾아 달라고 한 사람이다.
 - 나머지 조건은 모두 target의 사실이다. 말하는 사람이나 다른 가족, 친구의 사실은 넣지 않는다. household와 earnings만 target이 사는 집 전체의 이야기다. 따로 사는 사람은 세지 않고 그 소득도 넣지 않는다.
 - region: 사는 곳의 정식 행정구역. sido는 시·도, sigungu는 [시·군·구 이름]에 있는 이름 그대로. 동네, 신도시, 옛 이름으로 말하면 지금 속한 시·군·구 이름으로 바꾼다. 구가 있는 시는 시까지만 적는다 ("성남시 분당구" → "성남시"). 시·도만 말했거나 세종이면 sigungu는 빈 글자. 같은 이름이 여러 시·도에 있고 이번 말과 아는 조건으로 가릴 수 없으면 sido를 "모름"으로 하고 sigungu에 말한 이름을 적는다
-- age: 나이로 말하면 low와 high에 적는다. 52살은 52와 52, 50대는 50과 59. 태어난 해로 말하면 born에 네 자리 연도를 적는다. 나이를 계산하지 않는다. 말하지 않은 칸은 null
+- age: said에 말한 숫자가 "나이"인지 "태어난 해"인지 적고, low와 high에는 그 숫자를 적는다. 52살은 나이 52와 52, 50대는 나이 50과 59, 85년생은 태어난 해 1985와 1985. 태어난 해를 나이로 바꾸지 않는다. 나이를 말하지 않았으면 null
 - household: 함께 사는 사람이 target까지 넣어 모두 몇 명인지. "엄마랑 둘이 살아요"는 2, "저랑 남편, 아이 하나"는 3. 몇 명인지 말하지 않았으면 null이다. 아이 수만 말한 것도 null
 - earnings: 그 집에서 지금 버는 돈을 사람마다 하나씩. amount는 만원 단위 금액, per는 다달이면 month, 한 해면 year. "월 250 벌어요"는 [{"amount": 250, "per": "month"}], "저 200, 남편은 연봉 6000이요"는 [{"amount": 200, "per": "month"}, {"amount": 6000, "per": "year"}], "연금 80만원씩 나와요"는 [{"amount": 80, "per": "month"}]
   - 더하거나 나누지 않고 말한 금액을 만원 단위로만 바꾼다. 2,500,000원은 250이다. "200에서 250쯤"처럼 범위로 말하면 큰 금액 하나만 적는다
@@ -86,8 +86,10 @@ def _or_null(value: dict) -> dict:
     return {"anyOf": [value, {"type": "null"}]}
 
 
+AGE = "나이"
+BORN = "태어난 해"
 FACTS = {"region": _object({"sido": {"type": "string", "enum": [*SIDO_ALIASES, "모름"]}, "sigungu": {"type": "string"}}),
-         "age": _object({name: _or_null(_NUMBER) for name in ("born", "low", "high")}),
+         "age": _object({"said": {"type": "string", "enum": [AGE, BORN]}, "low": _NUMBER, "high": _NUMBER}),
          "household": _NUMBER, "income": _NUMBER,      # 이 차례로 상태에 넣는다. 한 말에 비율과 금액이 다 있으면 뒤의 금액으로 계산한 것이 이긴다
          "earnings": {"type": "array", "items": _object({"amount": _NUMBER, "per": {"type": "string", "enum": ["month", "year"]}})},
          **{name: {"type": "boolean"} for name in conditions.STATUS}}
@@ -140,13 +142,14 @@ def _places(index) -> str:
 
 
 def _age(value) -> list | None:
-    """[작은 나이, 큰 나이]. 태어난 해로 말했으면 생일이 지났는지 몰라 두 나이가 된다."""
+    """[작은 나이, 큰 나이]. 태어난 해로 말했으면 생일이 지났는지 몰라 한 살 넓게 본다."""
     if not isinstance(value, dict):
         return value
-    if type(born := value.get("born")) is int and born:
-        age = income.today().year - born
-        return [max(age - 1, 0), age]
-    return [value.get("low"), value.get("high")]
+    said, low, high = (value.get(name) for name in ("said", "low", "high"))
+    if said == BORN and type(low) is int and type(high) is int:
+        this_year = income.today().year
+        return [max(this_year - high - 1, 0), this_year - low]
+    return [low, high] if said == AGE else None
 
 
 def _monthly(value) -> int | None:
