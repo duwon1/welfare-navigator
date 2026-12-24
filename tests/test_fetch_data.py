@@ -29,7 +29,9 @@ class FetchDataTests(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.folder = Path(folder.name) / "data"
 
-    def fetch(self, *replies):
+    def fetch(self, *replies, read=OSError("없음")):
+        """read: AI가 읽어 둔 것을 받을 때의 답"""
+        replies = [*replies, *[read] * (1 if isinstance(read, bytes) else fetch_data.RETRIES)]
         replies = [io.BytesIO(r) if isinstance(r, bytes) else r for r in replies]
         with mock.patch.object(fetch_data, "DATA_DIR", self.folder), mock.patch.object(fetch_data.time, "sleep"), \
              mock.patch.object(fetch_data.urllib.request, "urlopen", side_effect=replies):
@@ -38,6 +40,16 @@ class FetchDataTests(unittest.TestCase):
     def test_files_are_written(self):
         self.assertEqual(self.fetch(archive(GOOD)), 0)
         self.assertEqual({p.name: p.read_text(encoding="utf-8") for p in self.folder.iterdir()}, GOOD)
+
+    def test_what_the_ai_read_comes_along(self):
+        self.assertEqual(self.fetch(archive(GOOD), read=archive({"readings.json": '{"records": {"a": {}}}'})), 0)
+        self.assertEqual({p.name for p in self.folder.iterdir()}, {*GOOD, "readings.json"})
+
+    def test_the_site_is_built_without_what_the_ai_read(self):
+        for read in (OSError("없음"), b"not a zip", archive({"readings.json": "x"}), archive({"other.json": "{}"})):
+            with self.subTest(read=read):
+                self.assertEqual(self.fetch(archive(GOOD), read=read), 0)
+                self.assertEqual({p.name for p in self.folder.iterdir()}, set(GOOD))
 
     def test_dropped_connection_is_retried(self):
         self.assertEqual(self.fetch(ConnectionResetError("끊김"), archive(GOOD)), 0)

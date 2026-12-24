@@ -75,6 +75,10 @@ class CollectTests(unittest.TestCase):
             with self.subTest(row=row):
                 self.assertEqual(collect.parse_conditions(row), expected)
 
+    def test_long_texts_are_kept_for_the_ai_to_read(self):
+        got = collect.normalize({"서비스ID": "1", "지원대상": "가" * 5000, "지원내용": "나" * 5000})
+        self.assertEqual((len(got["target"]), len(got["benefit"])), (1000, 1000))
+
     def test_collected_time_is_korean(self):
         self.run_collect()
         self.assertTrue(json.loads(self.gov_path.read_text(encoding="utf-8"))["collected_at"].endswith("+09:00"))

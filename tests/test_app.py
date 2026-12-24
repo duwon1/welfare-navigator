@@ -30,7 +30,7 @@ class StartTests(unittest.TestCase):
 
     def start(self, fetched=0, **keys):
         """(출력, 서버를 켰는가)"""
-        env = {"GROQ_API_KEY": "", "GEMINI_API_KEY": "", **keys}
+        env = {"GEMINI_API_KEY": "", **keys}
         out = io.StringIO()
         with mock.patch.dict(os.environ, env), mock.patch.object(server.fetch_data, "main", return_value=fetched), \
              mock.patch.object(server.gov, "load_index", return_value=self.fresh), \
@@ -41,29 +41,27 @@ class StartTests(unittest.TestCase):
     fresh = FakeIndex(0)
 
     def test_needs_only_an_ai_key(self):
-        for key in ("GROQ_API_KEY", "GEMINI_API_KEY"):
-            with self.subTest(key=key):
-                self.assertTrue(self.start(**{key: "secret-value"})[1])
+        self.assertTrue(self.start(GEMINI_API_KEY="secret-value")[1])
         out, started = self.start()
         self.assertFalse(started)
-        self.assertIn("GROQ_API_KEY", out)
+        self.assertIn("GEMINI_API_KEY", out)
 
     def test_uses_the_newest_data(self):
-        out, _ = self.start(GROQ_API_KEY="secret-value")
+        out, _ = self.start(GEMINI_API_KEY="secret-value")
         self.assertIs(chatbot._gov, self.fresh)
         self.assertNotIn("secret-value", out)
 
     def test_keeps_old_data_when_download_fails(self):
         old = chatbot._gov
-        self.assertTrue(self.start(fetched=1, GROQ_API_KEY="k")[1])
+        self.assertTrue(self.start(fetched=1, GEMINI_API_KEY="k")[1])
         self.assertIs(chatbot._gov, old)
 
     def test_does_not_start_without_any_data(self):
         chatbot._gov = None
-        self.assertFalse(self.start(fetched=1, GROQ_API_KEY="k")[1])
+        self.assertFalse(self.start(fetched=1, GEMINI_API_KEY="k")[1])
 
     def test_pc_run_is_not_public(self):
-        self.start(GROQ_API_KEY="k")
+        self.start(GEMINI_API_KEY="k")
         self.assertFalse(server.limits.is_public())
 
 
@@ -137,6 +135,10 @@ class PublicSiteTests(unittest.TestCase):
         with self._env(local=True):
             codes = [self._ask({"X-Forwarded-For": f"203.0.113.{i}"})[0].status_code for i in range(21)]
         self.assertEqual(codes[20], 429)
+
+    def test_deeply_nested_request_is_rejected(self):
+        body = '{"state": ' + "[" * 5000 + "]" * 5000 + "}"
+        self.assertEqual(self.client.post("/api/chat", data=body, content_type="application/json").status_code, 400)
 
     def test_huge_request_is_rejected(self):
         res = self.client.post("/api/chat", data=b"x" * 70000, content_type="application/json")

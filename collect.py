@@ -32,6 +32,7 @@ RETRIES = 5
 # 다시 시도할 만한 오류. URLError·시간 초과·연결 끊김은 모두 OSError에 속한다
 NETWORK_ERRORS = (OSError, http.client.IncompleteRead, http.client.BadStatusLine)
 KST = timezone(timedelta(hours=9))   # 빌드 서버가 외국에 있어도 기준일은 한국 날짜로 적는다
+MAX_TEXT = 1000          # 지원대상과 지원내용의 길이. AI가 뒷부분까지 읽을 수 있게 한다
 MIN_RATIO = 0.9          # 전체 건수의 이 비율보다 적게 받으면 실패로 본다
 
 
@@ -51,8 +52,8 @@ def normalize(row: dict) -> dict:
         "id": row.get("서비스ID", ""),
         "name": clean(row.get("서비스명"), 100),
         "summary": clean(row.get("서비스목적요약"), 200),
-        "target": clean(row.get("지원대상"), 300),
-        "benefit": clean(row.get("지원내용"), 300),
+        "target": clean(row.get("지원대상"), MAX_TEXT),
+        "benefit": clean(row.get("지원내용"), MAX_TEXT),
         "how_to_apply": clean(row.get("신청방법"), 150),
         "deadline": clean(row.get("신청기한"), 100),
         "org": clean(row.get("소관기관명"), 60),
@@ -60,7 +61,7 @@ def normalize(row: dict) -> dict:
         "category": clean(row.get("서비스분야"), 30),
         "user_type": clean(row.get("사용자구분"), 30),
         "support_type": clean(row.get("지원유형"), 30),
-        "phone": clean(row.get("전화문의"), 40),
+        "phone": clean(row.get("전화문의"), 80),
         "link": clean(row.get("상세조회URL"), 300),
         "views": int(row.get("조회수") or 0),
     }
@@ -130,6 +131,7 @@ def _bokjiro_item(el: ET.Element, central: bool) -> dict:
         phone = t("rprsCtadr")
     else:
         sido, sgg = t("ctpvNm"), t("sggNm")
+        sgg = "" if sgg == "-" else sgg
         org, org_type = (f"{sido} {sgg}".strip()), ("시군구" if sgg else "광역시도")
         themes, life, how, phone = t("intrsThemaNmArray"), t("lifeNmArray"), t("aplyMtdNm"), ""
     cycle, kind = t("sprtCycNm"), t("srvPvsnNm")

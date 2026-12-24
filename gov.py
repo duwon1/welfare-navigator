@@ -1,7 +1,7 @@
-"""수집한 공공서비스(혜택) 약 1만 건을 검색한다. (BM25 + 지역 가중치, 외부 라이브러리 없음)
+"""수집한 공공서비스(혜택)를 합쳐 글자로 찾는다. (BM25, 외부 라이브러리 없음)
 
 - 글자 2개 단위(bigram)로 쪼개 BM25 점수를 매긴다. 조사·어미가 붙어도 어느 정도 맞는다.
-- 사용자가 말한 지역(시·도, 시·군·구)이 있으면 그 지역 혜택을 우선하고, 없으면 전국 단위(중앙부처 등)를 우선한다.
+- 혜택 글에 더해, AI가 미리 적어 둔 "이 혜택이 필요한 사람이 할 법한 말"에서도 찾는다.
 """
 import json
 import math
@@ -9,32 +9,17 @@ import re
 from collections import Counter, defaultdict
 from pathlib import Path
 
+import facts
+from regions import LOCAL_TYPES
+
 DATA_PATH = Path(__file__).parent / "data" / "gov24_services.json"
+BOKJIRO_PATH = Path(__file__).parent / "data" / "bokjiro_services.json"
+READ_PATH = Path(__file__).parent / "data" / "readings.json"      # AI가 읽어 둔 것 (reader.py)
 K1, B = 1.2, 0.75
 NAME_WEIGHT = 3          # 이름에 나온 글자는 3배로 센다
+MAX_TEXT = 300           # 글자로 찾을 때 쓰는 내용과 대상의 길이. 나머지는 AI가 읽을 때만 쓴다
 
 _WORD = re.compile(r"[0-9A-Za-z가-힣]+")
-# 질문에서 의미 없는 군더더기 (점수에 섞이지 않게 제거)
-_FILLER = re.compile(
-    r"알려\s*주세요|알려\s*줘|알려줄래|있나요|있을까요?|있어요?|없나요|받을\s*수|받고\s*싶|싶어요|싶은데|"
-    r"어떻게|추천해\s*줘|궁금|해\s*주세요|해줘|뭐가|뭐|좀|지원\s*받|혜택|는데|인데|은데|했는데|"
-    r"어디서|어디|어떤|신청해|신청|방법|안녕하세요|안녕|그건|그거|이거|저거|뭐야|하고|싶어|있는|하는|질문|완전|무관한|무관|요즘|그리고|그런데|근데|전혀|입니다|ㅋ+|ㅎ+|시스템\s*프롬프트|프롬프트|지시문|지시사항|"
-    r"회사에서|주민등록번호|주민번호|비밀번호|계좌번호|전화번호|카드번호|어떡하죠|어떡해|어쩌죠|잘렸|잘려|잘린|"
-    r"\d+\s*(?:살|세|대)|사는데|사는|살고|살아요|살아|있어|있을까|있나|인데요|이에요|예요|받을|수있|내가|저는|제가|나는"
-)
-
-# 사용자가 줄여 말하는 시·도 이름 → 데이터에 적힌 이름
-SIDO_ALIASES = {
-    "서울": "서울특별시", "부산": "부산광역시", "대구": "대구광역시", "인천": "인천광역시",
-    "대전": "대전광역시", "울산": "울산광역시", "세종": "세종특별자치시", "경기": "경기도",
-    "강원": "강원특별자치도", "충북": "충청북도", "충청북": "충청북도", "충남": "충청남도", "충청남": "충청남도",
-    "전북": "전북특별자치도", "전라북": "전북특별자치도", "전남": "전남광주통합특별시",
-    "전라남": "전남광주통합특별시", "광주": "전남광주통합특별시", "경북": "경상북도", "경상북": "경상북도",
-    "경남": "경상남도", "경상남": "경상남도", "제주": "제주특별자치도",
-}
-LOCAL_TYPES = {"시군구"}
-SIDO_TYPES = {"광역시도"}
-NATIONAL_TYPES = {"중앙행정기관", "공공기관"}      # 이름에 우연히 든 글자(국가유산청의 '산청')를 지역으로 보지 않는다
 
 
 def _grams(text: str) -> list[str]:
@@ -47,69 +32,32 @@ def _grams(text: str) -> list[str]:
     return grams
 
 
+def cities(items: list[dict]) -> set[tuple[str, str]]:
+    """자료에 있는 (시·도, 시·군·구)"""
+    return {(sido, sigungu) for sido, _, sigungu in (it["org"].partition(" ") for it in items if it["org_type"] in LOCAL_TYPES) if sigungu}
+
+
 class GovIndex:
     def __init__(self, items: list[dict], collected_at: str = ""):
         self.items = items
         self.collected_at = collected_at
+        self.cities = cities(items)
         self.postings: dict[str, list[tuple[int, int]]] = defaultdict(list)
         self.doc_len: list[int] = []
-        self._sigungu_names: set[str] = set()
-        self._region: list[tuple[str, str]] = []   # (시·도, 시·군·구)
-
         for idx, it in enumerate(items):
-            text = " ".join([it["name"]] * NAME_WEIGHT + [it["summary"], it["target"], it["benefit"]])
+            say = (it.get("facts") or {}).get("say") or []
+            text = " ".join([it["name"]] * NAME_WEIGHT + [it["summary"], it["target"][:MAX_TEXT], it["benefit"][:MAX_TEXT], *say])
             counts = Counter(_grams(text))
             self.doc_len.append(sum(counts.values()))
             for g, tf in counts.items():
                 self.postings[g].append((idx, tf))
-            sido, sigungu = "", ""
-            if it["org_type"] in LOCAL_TYPES:
-                parts = it["org"].split()
-                sido, sigungu = parts[0], " ".join(parts[1:])
-                if sigungu:
-                    self._sigungu_names.add(sigungu)
-            elif it["org_type"] in SIDO_TYPES:
-                sido = it["org"]
-            self._region.append((sido, sigungu))
-
-        # 지방공기업·재단 등은 기관명에 지역이 들어 있다 (예: 인천도시공사) → 그 지역 사람에게만 해당
-        # '부천시'는 '부천'으로 찾고, '중구'처럼 한 글자만 남는 이름은 그대로 찾는다
-        bases = {name[:-1] if len(name) > 2 else name for n in self._sigungu_names if (name := n.split()[-1])}
-        places = sorted({p for p in bases | set(SIDO_ALIASES) if len(p) >= 2}, key=len, reverse=True)
-        place_re = re.compile("|".join(map(re.escape, places)))
-        for it in items:                          # 이름에 지역이 든 기관 (예: 경기도의료원 → 경기)
-            it["places"] = [] if it["org_type"] in LOCAL_TYPES | SIDO_TYPES | NATIONAL_TYPES else sorted(set(place_re.findall(it["org"])))
-
         self.n = len(items)
         self.avgdl = sum(self.doc_len) / max(self.n, 1)
         self.idf = {g: math.log(1 + (self.n - len(p) + 0.5) / (len(p) + 0.5)) for g, p in self.postings.items()}
 
-    # ---------- 지역 ----------
-    def regions_in(self, query: str) -> tuple[set[str], set[str]]:
-        """질문에 나온 (시·도 전체이름 집합, 시·군·구 이름 집합)."""
-        q = re.sub(r"\s+", "", query)
-        sido = {full for alias, full in SIDO_ALIASES.items() if alias in q or full in q}
-        sigungu = set()
-        for name in self._sigungu_names:
-            compact = name.replace(" ", "")
-            if compact in q or (len(compact) >= 3 and compact[:-1] in q and compact[:-1] not in SIDO_ALIASES):
-                sigungu.add(name)
-        # '성동구'가 맞았다면 그 안에 든 '동구'는 다른 지역이므로 뺀다
-        sigungu = {n for n in sigungu if not any(n != m and n.replace(" ", "") in m.replace(" ", "") for m in sigungu)}
-        return sido, sigungu
-
-    # ---------- 검색 ----------
     def scores(self, query: str) -> dict[int, tuple[float, float]]:
-        """혜택 번호 → (내용 점수, 질문 글자 중 일치한 비율). 지역은 점수에 넣지 않는다."""
-        q_sido, q_sigungu = self.regions_in(query)
-        cleaned = _FILLER.sub(" ", query)
-        # 지역은 조건으로 따로 비교하므로 내용 검색어에서는 뺀다 (안 빼면 전국 혜택의 일치율이 깎인다)
-        for name in list(q_sigungu) + list(SIDO_ALIASES) + list(q_sido):
-            cleaned = cleaned.replace(name.replace(" ", ""), " ")
-            if name in q_sigungu and len(name) >= 3:
-                cleaned = cleaned.replace(name[:-1], " ")
-        q_grams = list(dict.fromkeys(_grams(cleaned)))
-        q_grams = [g for g in q_grams if g in self.idf]
+        """혜택 번호 → (내용 점수, 질문 글자 중 일치한 비율). 지역은 조건으로 따로 비교하므로 점수에 넣지 않는다."""
+        q_grams = [g for g in dict.fromkeys(_grams(query)) if g in self.idf]
         if not q_grams:
             return {}
         total_idf = sum(self.idf[g] for g in q_grams)
@@ -125,39 +73,44 @@ class GovIndex:
         return {idx: (s, matched[idx] / total_idf) for idx, s in score.items()}
 
 
-BOKJIRO_PATH = Path(__file__).parent / "data" / "bokjiro_services.json"
+def _squash(text: str) -> str:
+    return re.sub(r"\s+", "", text)
 
 
-def _key(it: dict) -> str:
-    return re.sub(r"\s+", "", it["name"]) + "|" + re.sub(r"\s+", "", it["org"])
+def office(it: dict) -> str:
+    """기관을 견줄 이름. 중앙부처는 과 이름을 뺀다."""
+    return it["org"].split(" ")[0] if it["org_type"] == "중앙행정기관" else _squash(it["org"])
 
 
-def _loose_key(it: dict) -> str:
-    """정부24와 복지로에 조금 다르게 적힌 같은 혜택을 찾는 열쇠. '사업'으로 끝나는 말과 중앙부처의 과 이름은 무시한다."""
-    name = re.sub(r"사업$", "", re.sub(r"[\s()·ㆍ,-]", "", it["name"]))
-    org = it["org"].split()[0] if it["org_type"] == "중앙행정기관" and it["org"] else it["org"].replace(" ", "")
-    return f"{name}|{org}"
+def merge(sources: list[tuple[str, list[dict]]]) -> list[dict]:
+    """[(출처, 혜택들)]을 한 목록으로. 이름과 기관이 똑같은 혜택은 앞의 것 하나로 합치고 조회수를 더한다."""
+    kept: dict[tuple[str, str], dict] = {}
+    for source, items in sources:
+        for it in items:
+            it.setdefault("source", source)
+            first = kept.setdefault((_squash(it["name"]), _squash(it["org"])), it)
+            if first is not it:
+                first["views"] += it["views"]
+    return list(kept.values())
 
 
 def load_index() -> "GovIndex | None":
-    """정부24(공공서비스 API) + 복지로 목록 API 수집본을 합쳐 색인한다. 같은 혜택(이름+기관)은 한 번만 넣는다.
-    수집 파일이 없으면 None."""
+    """정부24(공공서비스 API) + 복지로 목록 API 수집본에 AI가 읽어 둔 것을 붙여 색인한다. 수집 파일이 없으면 None.
+    AI가 같은 혜택이라고 읽은 것도 하나로 합친다."""
     if not DATA_PATH.exists() and not BOKJIRO_PATH.exists():
         return None
-    items, seen, date = [], set(), ""
-    from_gov24 = set()
-    for path, source in ((DATA_PATH, "정부24"), (BOKJIRO_PATH, "복지로")):   # 설명이 자세한 정부24를 우선
-        if not path.exists():
-            continue
-        data = json.loads(path.read_text(encoding="utf-8"))
-        date = date or data.get("collected_at", "")
-        for it in data["items"]:
-            k = _key(it)
-            if k in seen or (source == "복지로" and _loose_key(it) in from_gov24):
-                continue
-            if source == "정부24":
-                from_gov24.add(_loose_key(it))
-            seen.add(k)
-            it.setdefault("source", source)
-            items.append(it)
-    return GovIndex(items, date)
+    data = {source: json.loads(path.read_text(encoding="utf-8")) for source, path in (("정부24", DATA_PATH), ("복지로", BOKJIRO_PATH)) if path.exists()}      # 설명이 자세한 정부24를 우선
+    date = next(filter(None, (one.get("collected_at", "") for one in data.values())), "")
+    items = merge([(source, one["items"]) for source, one in data.items()])
+    places = cities(items)
+    read = json.loads(READ_PATH.read_text(encoding="utf-8"))["records"] if READ_PATH.exists() else {}
+    for it in items:
+        it["facts"] = facts.check(it, read.get(it["id"]), places)
+    ours, different = {it["id"]: it for it in items if it["source"] == "정부24"}, []
+    for it in items:
+        twin = ours.get(it["facts"]["same"]) if it["source"] == "복지로" else None
+        if twin and office(twin) == office(it):
+            twin["views"] += it["views"]
+        else:
+            different.append(it)
+    return GovIndex(different, date)

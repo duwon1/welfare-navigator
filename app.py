@@ -17,12 +17,13 @@ import conditions  # noqa: E402
 import fetch_data  # noqa: E402
 import gov  # noqa: E402
 import limits  # noqa: E402
+import questions  # noqa: E402
 
 app = Flask(__name__)
 app.jinja_env.policies["json.dumps_kwargs"] = {"sort_keys": False}   # 화면에 조건 이름을 정한 순서대로 보낸다
 app.config["MAX_CONTENT_LENGTH"] = 64 * 1024   # 이보다 큰 요청은 읽지 않고 거절한다
 # 화면이 쓰는 이름들
-PAGE_CONFIG = {"targets": conditions.TARGETS, "statuses": {k: v[1] for k, v in conditions.STATUS.items()}, "sido": sorted(conditions.SIDO)}
+PAGE_CONFIG = {"targets": conditions.TARGETS, "statuses": {k: v[1] for k, v in conditions.STATUS.items()}, "fields": questions.FIELD_OF}
 total_tokens = 0
 _token_lock = threading.Lock()
 
@@ -76,7 +77,10 @@ def chat():
     if _rate_limited(_client_ip()):
         return jsonify({"error": "요청이 너무 많아요. 잠시 후 다시 시도해 주세요."}), 429
 
-    data = request.get_json(silent=True)
+    try:
+        data = request.get_json(silent=True)
+    except RecursionError:            # 끝없이 겹친 목록
+        data = None
     if not isinstance(data, dict):
         return jsonify({"error": "잘못된 요청입니다."}), 400
     result = chatbot.turn(data)
@@ -90,8 +94,8 @@ def chat():
 def start() -> None:
     """PC에서 켠다. 깃허브가 매일 받아 두는 혜택 자료를 가져온 뒤 서버를 시작한다."""
     limits.run_locally()
-    if not (os.getenv("GROQ_API_KEY", "").strip() or os.getenv("GEMINI_API_KEY", "").strip()):
-        print("[오류] AI 키가 없습니다. .env.example 을 .env 로 복사해 GROQ_API_KEY 또는 GEMINI_API_KEY 를 넣어 주세요.")
+    if not os.getenv("GEMINI_API_KEY", "").strip():
+        print("[오류] AI 키가 없습니다. .env.example 을 .env 로 복사해 GEMINI_API_KEY 를 넣어 주세요.")
         return
     if fetch_data.main() == 0:
         chatbot._gov = gov.load_index()

@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 
 import conditions
+import income
 import matcher
 
 TOP_N = 10               # 상위 몇 개가 바뀌는지 볼 것인가
@@ -20,10 +21,10 @@ def _yes_no(name: str) -> list[dict]:
 
 
 OPTIONS = {
-    "topic": [{"label": label, "set": {"topic": label, "terms": terms, "names": [], "need": ""}} for label, terms in (
-        ("월세·주거", ["월세", "전세", "임대주택"]), ("취업", ["구직", "직업훈련"]), ("생활비", ["생계", "생활안정"]),
-        ("의료비", ["진료비", "치료비"]), ("출산·육아", ["출산", "육아", "임신"]), ("학비", ["장학금", "등록금"]),
-        ("창업", ["소상공인"]))],
+    "topic": [{"label": label, "set": {"topic": label, "terms": terms, "names": [], "need": "", "life": life, "topic_from": ""}} for label, terms, life in (
+        ("월세·주거", ["월세", "전세", "임대주택"], ""), ("취업", ["구직", "직업훈련"], ""), ("생활비", ["생계", "생활안정"], ""),
+        ("의료비", ["진료비", "치료비"], ""), ("출산·육아", ["출산", "육아", "임신"], "birth"), ("학비", ["장학금", "등록금"], ""),
+        ("창업", ["소상공인"], ""))],
     "region": [{"label": alias, "set": {"region": [sido, ""]}} for alias, sido in (
         ("서울", "서울특별시"), ("경기", "경기도"), ("인천", "인천광역시"), ("부산", "부산광역시"), ("대구", "대구광역시"),
         ("대전", "대전광역시"), ("울산", "울산광역시"), ("세종", "세종특별자치시"), ("강원", "강원특별자치도"),
@@ -38,6 +39,16 @@ OPTIONS = {
     "no_house": _yes_no("no_house"),
     "many_children": _yes_no("many_children"),
 }
+# 조건 이름 → 그것을 묻는 질문. 지운 조건은 다시 묻지 않는다
+FIELD_OF = {"income": "earnings", **{name: field for field in ("work", "birth") for option in OPTIONS[field] for name in option["set"]["status"]}}
+FAMILY = [{"label": f"{n}명", "set": {"household": n}} for n in range(1, 8)]      # 더 많으면 말로 답한다
+
+
+def _earnings_options(household: int) -> list[dict]:
+    """소득 구간을 그 가족 수의 금액으로 바꿔 묻는다. '중위소득'을 몰라도 고를 수 있다."""
+    amounts = income.limits(household, income.today())
+    labels = [f"{amount:,}만원까지" for amount in amounts] + [f"{amounts[-1]:,}만원 넘게"]
+    return [{"label": label, "set": {"income": n}} for n, label in enumerate(labels, 1)]
 
 
 @dataclass(frozen=True)
@@ -59,17 +70,20 @@ def _is_open(field: str, state: dict) -> bool:
         return False
     if field in ("region", "age"):
         return state[field] is None
-    if field == "birth" and not conditions.about_birth(state):
+    if field == "birth" and (state["target"] == "child" or not conditions.about_birth(state)):
         return False
-    return not any(name in state["status"] for option in OPTIONS[field] for name in option["set"]["status"])
+    return not any(name in conditions.statuses(state) for option in OPTIONS[field] for name in option["set"]["status"])
 
 
 def choose(index, state: dict) -> Question | None:
-    if state["asked"] >= MAX_IN_A_ROW:
+    ask_family = state["earnings"] and not conditions.household_size(state) and "household" not in state["skipped"]
+    if state["asked"] >= MAX_IN_A_ROW and not ask_family:
         return None
     hits = matcher.rank(index, state)
     if not state["topic"] and "topic" not in state["skipped"]:
         return Question("topic", OPTIONS["topic"], TOP_N, len(hits))     # 무엇을 찾는지 모르면 그것부터 묻는다
+    if ask_family:
+        return Question("household", FAMILY, 0, len(hits))               # 버는 돈만으로는 소득 기준에 맞는지 알 수 없다
     if len(hits) <= MIN_CANDIDATES:
         return None
     content = matcher.content_scores(index, state) if state["topic"] or state["terms"] else {}
@@ -86,4 +100,8 @@ def choose(index, state: dict) -> Question | None:
         change = sum(changes) / len(changes)
         if change >= MIN_CHANGE and (best is None or change > best.change):
             best = Question(field, OPTIONS[field], change, len(hits))
+    # 소득은 먼저 묻지 않는다. 가족 수를 말한 사람에게만 다른 질문이 끝난 뒤에 묻는다
+    size = conditions.household_size(state)
+    if best is None and size and state["earnings"] is None and not state["income"] and "earnings" not in state["skipped"]:
+        return Question("earnings", _earnings_options(size), 0, len(hits))
     return best

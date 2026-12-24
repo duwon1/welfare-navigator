@@ -26,7 +26,7 @@
         'shop': '<path d="M4 10v10h16V10M3 10l1.5-6h15L21 10a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0ZM10 20v-5h4v5"/>',
         'etc': '<path d="M12 3v18M5 8h14v13H5ZM3 8V5.5h18V8M12 5.5C10 2 6 2.5 7 5.5M12 5.5C14 2 18 2.5 17 5.5"/>',
         'check': '<path d="M20 6 9 17l-5-5"/>', 'question': '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.300c-.7.3-1 .8-1 1.700M12 16.800h.01"/>',
-        'x': '<path d="M18 6 6 18M6 6l12 12"/>', 'plus': '<path d="M12 5v14M5 12h14"/>', 'down': '<path d="m6 9 6 6 6-6"/>',
+        'x': '<path d="M18 6 6 18M6 6l12 12"/>', 'down': '<path d="m6 9 6 6 6-6"/>',
         'right': '<path d="m9 18 6-6-6-6"/>', 'up': '<path d="M12 19V5M5 12l7-7 7 7"/>', 'redo': '<path d="M3 12a9 9 0 1 0 3-6.700L3 8M3 3v5h5"/>'
       }.items() %}<symbol id="i-{{ name }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{{ path|safe }}</symbol>{% endfor %}
     </defs>
@@ -42,7 +42,6 @@
     <div class="bar" role="group" aria-label="찾는 조건">
       <span class="who"><select id="target" aria-label="누구의 혜택을 찾나요">{% for value, label in config.targets.items() %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select>{{ icon('down', 16) }}</span>
       <div id="conditions" class="conditions"></div>
-      <button type="button" class="pill add" id="add">{{ icon('plus', 18) }}조건<span class="long"> 추가</span></button>
     </div>
 
     <div id="messages" class="messages" aria-live="polite"></div>
@@ -72,30 +71,6 @@
 
     <section class="results" id="results" aria-label="찾은 혜택"></section>
   </main>
-
-  <dialog id="addDialog" aria-labelledby="addTitle">
-    <form id="addForm">
-      <h2 id="addTitle">조건 고치기</h2>
-      <p class="hint">아는 것만 고르세요. 고른 내용은 저장하지 않지만, 혜택을 고르는 AI 업체로 전송돼요.</p>
-      <div class="add-row">
-        <label>시·도
-          <select id="addSido"><option value="">선택 안 함</option>{% for sido in config.sido %}<option>{{ sido }}</option>{% endfor %}</select>
-        </label>
-        <label>시·군·구 <input id="addSigungu" type="text" maxlength="20" placeholder="예: 부천시" autocomplete="off"></label>
-      </div>
-      <div class="add-row">
-        <label>나이 <input id="addAge" type="number" min="0" max="120" inputmode="numeric" placeholder="예: 28"></label>
-        <label>소득 (기준 중위소득)
-          <select id="addIncome"><option value="">선택 안 함</option><option value="1">50% 이하</option><option value="2">51~75%</option><option value="3">76~100%</option><option value="4">101~200%</option><option value="5">200% 초과</option></select>
-        </label>
-      </div>
-      <div class="status-list" id="statusList" role="group" aria-label="해당하는 것"></div>
-      <div class="dlg-actions">
-        <button type="button" id="addCancel">취소</button>
-        <button type="submit" class="main">적용</button>
-      </div>
-    </form>
-  </dialog>
 
   <script id="config" type="application/json">{{ config|tojson }}</script>
   <script src="{{ url_for('static', filename='chat.js') }}"></script>
