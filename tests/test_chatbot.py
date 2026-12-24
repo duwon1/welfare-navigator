@@ -42,7 +42,7 @@ def picked(*numbers, care="걱정이 크시겠어요.", scores=None):
     """고르기와 확인, 두 번의 답. 점수를 적지 않으면 모두 3점(가장 맞는 혜택)이다. 고른 것이 없으면 확인하지 않는다."""
     replies = [(json.dumps({"picks": [{"number": n, "gives": "", "fit": "직접"} for n in numbers]}, ensure_ascii=False), 40, "m")]
     if numbers:
-        judged = {3: ("원한 바로 그것", "말했다"), 2: ("일부이거나 같은 목적", "말했다"), 1: ("원한 바로 그것", "드문 일이다"), 0: ("다른 것", "말했다")}
+        judged = {3: ("원한 바로 그것", "말했다"), 2: ("일부이거나 같은 목적", "말했다"), 1: ("일부이거나 같은 목적", "드문 일이다"), 0: ("다른 것", "말했다")}
         checks = [{"number": n, "gets": "", "gives": judged[s][0], "needs": "", "has": judged[s][1]} for n, s in enumerate(scores or [3] * len(numbers), 1)]
         replies.append((json.dumps({"want": "", "checks": checks, "care": care}, ensure_ascii=False), 30, "m"))
     return replies

@@ -35,8 +35,16 @@ def _row(checked) -> dict:
     return {"hits": [[items[h.idx]["id"], items[h.idx]["name"], items[h.idx]["org"]] for h in checked.best + checked.maybe], "picked": len(checked.best + checked.maybe), "best": len(checked.best)}
 
 
+def _recorded(chat, said: list):
+    """AI의 답을 said에 남기는 chat. 왜 그렇게 골랐는지 나중에 볼 수 있다."""
+    def recorded(messages, **kwargs):
+        said.append(chat(messages, **kwargs))
+        return said[-1]
+    return recorded
+
+
 def solve(case: dict, before) -> dict:
-    heard, sent, old = [], [], []
+    heard, sent, old, said = [], [], [], []
     parse, turn, check = understand.parse, chatbot.turn, chatbot.confirm.check
 
     def listen(*args, **kwargs):
@@ -47,16 +55,16 @@ def solve(case: dict, before) -> dict:
         sent.append(data)
         return turn(data)
 
-    def both(*args):
-        after = check(*args)
-        old[:] = [before.check(*args)]
+    def both(index, picks, pool, state, message, total, chat, direct):
+        after = check(index, picks, pool, state, message, total, _recorded(chat, said), direct)
+        old[:] = [before.check(index, picks, pool, state, message, total, chat, direct)]
         return after
     fresh = mock.patch.object(chatbot.cache, "get", lambda key: None)
     with fresh, mock.patch.object(chatbot.understand, "parse", listen), mock.patch.object(chatbot, "turn", send), mock.patch.object(chatbot.picker, "pick", lambda *a: picker.Pick([], False, 0)):
         row = run_eval.run_new(case)
     with fresh, mock.patch.object(chatbot.understand, "parse", lambda *a, **k: heard[-1]), mock.patch.object(chatbot.confirm, "check", both):
         last = run_eval.turn(sent[-1])
-    return {**{k: row[k] for k in ("id", "talk", "state")}, "last": run_eval.kept(last), "before": _row(old[0]) if old else {"hits": [], "picked": 0, "best": 0}}
+    return {**{k: row[k] for k in ("id", "talk", "state")}, "last": run_eval.kept(last), "before": _row(old[0]) if old else {"hits": [], "picked": 0, "best": 0}, "said": said[-1][0] if said else ""}
 
 
 def practice(case: dict, before) -> dict:
@@ -64,12 +72,8 @@ def practice(case: dict, before) -> dict:
     state = conditions.clean_state({**case["state"], "need": case["first"]})
     picks = [Hit(number[id], 0.0, conditions.judge(chatbot._gov.items[number[id]], state)) for id, _ in case["picks"] if id in number]
     said = []
-
-    def chat(messages, **kwargs):
-        said.append(run_eval.patient_chat(messages, **kwargs))
-        return said[-1]
-    args = (chatbot._gov, picks, picks, state, "", len(picks), chat, True)
-    row = {"id": case["id"], "after": _row(chatbot.confirm.check(*args)), "said": said[0][0]}      # AI가 적은 까닭도 남긴다
+    args = (chatbot._gov, picks, picks, state, "", len(picks), _recorded(run_eval.patient_chat, said), True)
+    row = {"id": case["id"], "after": _row(chatbot.confirm.check(*args)), "said": said[0][0]}
     return {**row, "before": _row(before.check(*args))} if before else row
 
 

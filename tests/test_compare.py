@@ -43,6 +43,7 @@ class CompareTests(TurnBase):
         self.assertEqual((len(self.asked), left), (4, []))           # 알아듣기, 고르기, 새 확인, 예전 확인
         self.assertGreater(calls, 4)
         self.assertEqual(self.asked[2], self.asked[3])               # 두 확인이 같은 것을 읽는다
+        self.assertIn("일부이거나 같은 목적", short["said"])        # 새 확인이 적은 까닭을 남긴다
         self.assertEqual((short["before"]["picked"], short["before"]["best"], short["before"]["hits"][0]), (3, 1, short["last"]["hits"][1]))
 
     def test_nothing_picked_needs_no_confirmation(self):

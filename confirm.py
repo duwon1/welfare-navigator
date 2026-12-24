@@ -1,6 +1,6 @@
 """AI가 고른 혜택의 내용을 끝까지 읽고, 가장 맞는 것과 함께 살펴볼 것을 가른다. 공감하는 한 문장도 여기서 쓴다.
 
-AI는 혜택마다 두 가지를 따로 판단한다. 원한 것을 주는가(gives), 받을 처지와 때가 맞는가(has). 점수는 코드가 표에서 찾아 낮은 쪽으로 정한다.
+AI는 혜택마다 두 가지를 따로 판단한다. 원한 것을 주는가(gives), 받을 처지와 때가 맞는가(has). 점수는 코드가 두 표에서 찾아 더한다.
 점수 하나로 물었을 때는 무엇을 주는지만 보고, 특별한 처지나 때가 필요한 것을 놓쳤다.
 """
 import re
@@ -14,7 +14,7 @@ from matcher import Hit
 
 SURE, LOOK, BEST = 3, 2, 1      # 위 칸에 올릴 점수, 아래 칸에 둘 점수, 위 칸의 최대 개수
 GIVES = {"원한 바로 그것": 3, "일부이거나 같은 목적": 2, "다른 것": 0}
-HAS = {"필요 없음": 3, "말했다": 3, "당연하다": 3, "있을 수 있다": 2, "드문 일이다": 1, "아니다": 0}
+HAS = {"필요 없음": 0, "말했다": 0, "당연하다": 0, "있을 수 있다": 0, "드문 일이다": -1, "아니다": -3}      # 위 점수에 더한다
 MAX_TOKENS = 2000               # 생각하는 데 쓰는 토큰까지 들어간다
 MAX_TEXT, MAX_DEADLINE = 1000, 80      # 혜택마다 보내는 내용과 대상, 기한의 길이
 MAX_CARE = 80
@@ -103,7 +103,7 @@ def check(index, picks: list[Hit], pool: list[Hit], state: dict, message: str, t
     given: dict[int, set] = {}
     for one in answer["checks"] if isinstance(answer.get("checks"), list) else []:
         if isinstance(one, dict) and type(one.get("number")) is int and one.get("gives") in list(GIVES) and one.get("has") in list(HAS):
-            given.setdefault(one["number"], set()).add(min(GIVES[one["gives"]], HAS[one["has"]]))
+            given.setdefault(one["number"], set()).add(max(GIVES[one["gives"]] + HAS[one["has"]], 0))
     scores = {n: min(s) for n, s in given.items() if len(s) == 1 and 1 <= n <= len(picks)}      # 같은 번호에 다른 점수를 매겼으면 확인하지 못한 것이다
     best = [n for n in range(1, len(picks) + 1) if scores.get(n) == SURE and n not in closed][:BEST]      # 접수가 끝났으면 지금 신청할 수 없다
     rest = {n: scores.get(n, LOOK if direct else 0) for n in range(1, len(picks) + 1) if n not in best}      # 점수가 없으면 확인하지 못한 것이다
