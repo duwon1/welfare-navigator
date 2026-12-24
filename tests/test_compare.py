@@ -55,6 +55,9 @@ class CompareTests(TurnBase):
         row, _ = self.solve(lambda _: compare.practice(case, before), picked(1, 2, 3, scores=[3, 0, 0])[1], picked(1, 2, 3, scores=[2, 3, 2])[1])
         self.assertEqual(compare.score([row], [case], "after"), {"top": (1, 1), "shown": (1, 1), "situations": (1, 1)})
         self.assertEqual(compare.score([row], [case], "before"), {"top": (0, 1), "shown": (1, 3), "situations": (1, 1)})
+        self.assertIn("원한 바로 그것", row["said"])      # AI가 적은 까닭을 남겨야 왜 틀렸는지 볼 수 있다
+        alone, left = self.solve(lambda _: compare.practice(case, None), picked(1, 2, 3, scores=[3, 0, 0])[1])
+        self.assertEqual((alone["after"], "before" in alone, left), (row["after"], False, []))
 
     def test_grading_counts_the_version_before_too(self):
         hits = lambda *ids: [[i, i, ""] for i in ids]

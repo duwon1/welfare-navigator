@@ -43,7 +43,7 @@ jobs:
         run: |
           if [ "$DEV" = true ]; then .venv/bin/python eval/run_eval.py --dev
           elif [ "$READ" = true ]; then .venv/bin/python eval/read_exam.py
-          elif [ -n "$COMPARE" ]; then .venv/bin/python eval/compare.py "$COMPARE" ../confirm_before.py
+          elif [ -n "$COMPARE" ]; then .venv/bin/python eval/compare.py "$COMPARE" $(test "$COMPARE" = practice || echo ../confirm_before.py)
           elif [ "$WORDS" = true ]; then .venv/bin/python eval/run_eval.py --words
           elif [ "$INCOME" = true ]; then .venv/bin/python eval/run_eval.py --income
           elif [ "$PRACTICE" = true ]; then .venv/bin/python eval/run_eval.py --practice

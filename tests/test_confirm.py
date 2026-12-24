@@ -28,7 +28,7 @@ NAMES = [ITEMS[h.idx]["name"] for h in POOL]
 
 
 # 점수마다 AI가 적을 법한 두 판단. 점수는 AI가 매기지 않고 코드가 정한다
-ANSWERS = {3: ("원한 바로 그것", "말했다"), 2: ("일부이거나 같은 목적", "말했다"), 1: ("원한 바로 그것", "말이 없다"), 0: ("다른 것", "말했다")}
+ANSWERS = {3: ("원한 바로 그것", "말했다"), 2: ("일부이거나 같은 목적", "말했다"), 1: ("원한 바로 그것", "드문 일이다"), 0: ("다른 것", "말했다")}
 
 
 def row(number, gives, has):
@@ -60,9 +60,9 @@ class ConfirmTests(unittest.TestCase):
     def test_the_lower_of_the_two_judgements_decides(self):
         """원한 것이어도 받을 처지가 아니면 보이지 않고, 받을 처지여도 다른 것을 주면 보이지 않는다"""
         top, maybe, weak, drop = "가장 맞는", "함께", "다른 것이 없을 때만", "버림"
-        table = {("원한 바로 그것", "필요 없음"): top, ("원한 바로 그것", "말했다"): top, ("원한 바로 그것", "그럴 만하다"): top, ("원한 바로 그것", "말이 없다"): weak, ("원한 바로 그것", "아니다"): drop,
-                 ("일부이거나 같은 목적", "필요 없음"): maybe, ("일부이거나 같은 목적", "말했다"): maybe, ("일부이거나 같은 목적", "그럴 만하다"): maybe, ("일부이거나 같은 목적", "말이 없다"): weak, ("일부이거나 같은 목적", "아니다"): drop,
-                 **{("다른 것", has): drop for has in ("필요 없음", "말했다", "그럴 만하다", "말이 없다", "아니다")}}
+        table = {("원한 바로 그것", "필요 없음"): top, ("원한 바로 그것", "말했다"): top, ("원한 바로 그것", "당연하다"): top, ("원한 바로 그것", "있을 수 있다"): maybe, ("원한 바로 그것", "드문 일이다"): weak, ("원한 바로 그것", "아니다"): drop,
+                 ("일부이거나 같은 목적", "말했다"): maybe, ("일부이거나 같은 목적", "있을 수 있다"): maybe, ("일부이거나 같은 목적", "드문 일이다"): weak, ("일부이거나 같은 목적", "아니다"): drop,
+                 **{("다른 것", has): drop for has in ("필요 없음", "말했다", "당연하다", "있을 수 있다", "드문 일이다", "아니다")}}
         for answer, expected in table.items():
             with self.subTest(answer):
                 alone = self.check_raw(json.dumps({"checks": [row(1, *answer)], "care": ""}, ensure_ascii=False), picks=PICKS[:1])
