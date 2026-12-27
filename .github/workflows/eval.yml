@@ -5,6 +5,8 @@ on:
     inputs:
       versions:
         description: "공개 문제를 풀 버전. 이름=커밋을 띄어쓰기로 잇고, 지금 코드는 지금=. 으로 적는다"
+      start:
+        description: "앞에서 건너뛸 문제 수. 한도가 끝나 이어서 풀 때 쓴다"
   push:
     branches: ["try/**"]       # 시험용 브랜치에서만
 permissions:
@@ -38,6 +40,7 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_MODEL: gemini-3.5-flash-lite
           VERSIONS: ${{ inputs.versions }}
+          START: ${{ inputs.start }}
         run: |
           args=()
           for one in $VERSIONS; do
