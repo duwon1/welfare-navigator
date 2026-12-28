@@ -20,7 +20,7 @@ body { margin: 0; background: var(--bg); color: var(--ink); font-family: "Preten
   line-height: 1.55; letter-spacing: -.012em; word-break: keep-all; overflow-wrap: break-word; }
 h1, h2, h3, p, dl, dd { margin: 0; }
 h1, h2, h3 { letter-spacing: -.03em; line-height: 1.35; }
-button, input, select { font: inherit; letter-spacing: inherit; color: inherit; }
+button, input { font: inherit; letter-spacing: inherit; color: inherit; }
 button { border: 0; background: none; padding: 0; cursor: pointer; touch-action: manipulation; }
 [hidden] { display: none !important; }
 svg { display: block; flex: none; }
@@ -120,7 +120,7 @@ svg { display: block; flex: none; }
   .send:not(:disabled):hover { background: var(--blue-deep); }
 }
 button, .go, .input-row { transition: background-color .15s, box-shadow .15s, color .15s, filter .15s; }
-.busy .answer, .busy .pill, .busy .more, .busy .tile { opacity: .55; }
+.busy .answer, .busy .pill, .busy .tile { opacity: .55; }
 .busy .results { opacity: .5; }
 .results { transition: opacity .15s; }
 
@@ -261,6 +261,7 @@ button:not(:disabled):active, .go:active { filter: brightness(.93); }
 @media (max-height: 30em) and (max-width: 62.49em) {
   .app { height: auto; min-height: 100dvh; }
   .messages { overflow: visible; }
+  .input-row { position: sticky; bottom: 8px; z-index: 1; }      /* 화면 전체가 움직인다. 혜택이 이어져도 입력 칸은 늘 보이게 한다 */
   .foot { display: block; }
 }
 @media (prefers-reduced-motion: reduce) {

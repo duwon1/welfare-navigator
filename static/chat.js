@@ -209,22 +209,27 @@ function addRelated(found, data) {
     if (loading || (failed && !pressed)) return;
     loading = true;
     more.textContent = '더 불러오는 중이에요';
-    const next = await post({ state: base, offset, exclude });
+    const tail = messagesEl.lastElementChild, next = await post({ state: base, offset, exclude });
     loading = false;
     failed = next.mode === 'unavailable';
     if (failed) { more.textContent = '불러오지 못했어요. 다시 불러오기'; return; }
+    if (!wide.matches && tail !== messagesEl.lastElementChild) { label(); return; }      // 그사이 물었다. 위에 끼워 넣으면 새 답이 화면 밖으로 밀린다
+    if (!next.others.length) { more.remove(); return; }
+    const focused = document.activeElement, move = focused === more || (pressed && focused === document.body);      // 그사이 글을 쓰고 있으면 빼앗지 않는다
+    cards.setAttribute('aria-live', 'off');                 // 좁은 화면에서는 대화 안에 있다. 수십 장을 다 읽어 주지 않게 한다
     const first = add(next.others);
-    if (pressed) first?.querySelector('a.go')?.focus({ preventScroll: true });
+    if (move) first.querySelector('a.go')?.focus({ preventScroll: true });
   }
+  const label = () => { more.textContent = `관련 있을 수 있는 혜택 더 보기 (${left - offset}개)`; };
   function add(hits) {
     if (!offset && hits.length) more.before(...(picksOf(data).length ? [el('h2', '', '관련 있을 수 있는 혜택'), el('p', 'hint', 'AI가 내용까지 확인하지는 않은 혜택이에요.')] : []), cards);
     const added = hits.map(makeCard);
     cards.append(...added);
-    added.forEach((c, i) => c.style.setProperty('--n', i / 5));      // 스무 장이 한꺼번에 오므로 간격을 줄인다
+    added.forEach((c, i) => c.style.setProperty('--n', Math.min(i, 8) / 4));      // 많이 한꺼번에 오므로 간격을 줄인다
     if (found.isConnected) added.forEach(c => reveal(c));      // 처음 나온 결과는 통째로 움직인다
     offset += hits.length;
-    more.textContent = `관련 있을 수 있는 혜택 더 보기 (${left - offset}개)`;
-    if (offset >= left || (offset && !hits.length)) more.remove();
+    label();
+    if (offset >= left) more.remove();
     return added[0];
   }
   found.append(more);
