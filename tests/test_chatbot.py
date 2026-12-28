@@ -163,10 +163,11 @@ class TurnTests(TurnBase):
 
     def test_more_shows_the_rest_without_ai(self):
         r = self.turn({"state": state(topic="월세"), "offset": 0, "exclude": ["y1"]})
-        self.assertEqual((r["hits"], len(r["others"]), r["question"], self.ai.call_count), ([], 4, None, 0))
+        self.assertEqual((r["hits"], len(r["others"]), r["question"], self.ai.call_count), ([], 12, None, 0))      # 한 번에 20개까지
         seen = []
-        for offset in (0, 4, 8, 12):
-            seen += [h["id"] for h in self.turn({"state": state(topic="월세"), "offset": offset, "exclude": ["y1"]})["others"]]
+        with mock.patch.object(chatbot, "MORE", 5):
+            for offset in (0, 5, 10, 15):
+                seen += [h["id"] for h in self.turn({"state": state(topic="월세"), "offset": offset, "exclude": ["y1"]})["others"]]
         self.assertEqual((len(seen), len(set(seen)), "y1" in seen), (12, 12, False))
 
     def test_local_benefits_without_a_region_are_shown_but_not_offered_to_the_ai(self):
