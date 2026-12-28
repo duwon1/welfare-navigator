@@ -1,6 +1,6 @@
 # AI와 코드의 역할 나누기 구현 계획
 
-> 만들 때의 기록이다. 여섯 작업의 구현을 마쳤다(2026-12-24). 시험은 다 치르지 못하고 배포하기로 했다. 까닭은 [결정 기록 5번](../../decisions.md)에 있다.
+> 만들 때의 기록이다. 여섯 작업의 구현을 마쳤다(2026-12-24). 시험은 다 치르지 못하고 배포했고, 2026-12-28에 공개 문제로 쟀다. 까닭과 결과는 [결정 기록 5번과 7번](../../decisions.md)에 있다.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: superpowers:executing-plans. 작업 폴더 `E:\wn-income`, 브랜치 `feat/income-talk`. push·PR·배포는 하지 않는다.
 
