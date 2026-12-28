@@ -11,7 +11,7 @@ from matcher import Hit
 
 SURE, LOOK, BEST = 3, 2, 1      # 위 칸에 올릴 점수, 아래 칸에 둘 점수, 위 칸의 최대 개수
 MAX_TOKENS = 1500               # 생각하는 데 쓰는 토큰까지 들어간다
-MAX_TEXT, MAX_DEADLINE = 1000, 80      # 혜택마다 보내는 내용과 대상, 기한의 길이
+MAX_TEXT, MAX_DEADLINE = 1000, 100      # 혜택마다 보내는 내용과 대상, 기한의 길이
 MAX_CARE = 80
 
 PROMPT = """너는 복지 혜택 안내원의 확인 담당이다. 한 사람의 말과 후보 1~4개가 있다. 후보의 내용과 대상을 끝까지 읽고, 정해진 JSON으로 답한다.
@@ -60,7 +60,7 @@ class Checked:
     closed: set[int]       # 접수가 끝난 혜택의 idx. 미리 읽어 둔 날(cards.is_closed)이나 지금 AI가 옮긴 마지막 날이 지난 것
 
 
-def _describe(number: int, item: dict, closed: bool) -> str:
+def _describe(number: int, item: dict) -> str:
     area = (item.get("facts") or {}).get("area")
     where = "이 지역만" + (f": {' '.join(area).strip()}" if area else "") if area or conditions.is_regional(item) else "전국"
     age = (item.get("cond") or {}).get("age")
@@ -68,7 +68,7 @@ def _describe(number: int, item: dict, closed: bool) -> str:
     if age and tuple(age) != (0, 120):
         lines.append(f"나이: {age[0]}~{age[1]}세")
     lines.append("대상: " + ("자료에 없음" if item.get("source") == "복지로" else item["target"][:MAX_TEXT]))      # 복지로의 대상 칸은 검색용 주제다
-    lines.append(f"기한: {item['deadline'][:MAX_DEADLINE] or '자료에 없음'}" + (" (접수 끝남)" if closed else ""))
+    lines.append(f"기한: {item['deadline'][:MAX_DEADLINE] or '자료에 없음'}")
     return "\n   ".join(lines)
 
 
@@ -90,7 +90,7 @@ def check(index, picks: list[Hit], pool: list[Hit], state: dict, message: str, t
     items = [index.items[h.idx] for h in picks]
     today = cards.today()
     closed = {n for n, it in enumerate(items, 1) if cards.is_closed(it, today)}
-    rows = "\n".join(_describe(n, it, n in closed) for n, it in enumerate(items, 1))
+    rows = "\n".join(_describe(n, it) for n, it in enumerate(items, 1))
     tokens = 0
     try:
         reply, tokens, _ = chat([{"role": "system", "content": PROMPT}, {"role": "user", "content": f"[오늘] {today}\n{picker.situation(state, message, total)}\n[후보]\n{rows}"}],

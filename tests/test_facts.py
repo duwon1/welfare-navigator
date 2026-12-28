@@ -60,9 +60,16 @@ class FactTests(unittest.TestCase):
         """'2026년 상반기'에는 달이 숫자로 없다. AI가 6월 30일이라고 옮긴 것을 버리면 끝난 혜택이 끝나지 않은 것처럼 보인다"""
         for text, value, expected in (("2026년 상반기", "2026-06-30", True), ("2025. 상반기", "2025-06-30", True), ("2024년", "2024-12-31", True), ("'26년 접수 마감", "2026-12-31", True),
                                       ("2025-07-14 ~ 예산소진 시까지", "2025-12-31", False), ("2026년 1월부터 예산 소진 시까지", "2026-12-31", False),      # 시작하는 달만 있고 끝은 AI가 짐작한 것이다
-                                      ("상반기", "2026-06-30", False), ("전년도 하반기", "2025-12-31", False), ("2025년 상반기", "2026-06-30", False)):
+                                      ("상반기", "2026-06-30", False), ("매월 26일", "2026-01-26", False), ("전년도 하반기", "2025-12-31", False), ("2025년 상반기", "2026-06-30", False)):
             with self.subTest(text=text):
                 self.assertEqual(facts.day(value, text), value if expected else "")
+
+    def test_the_first_day_of_an_open_period_is_not_the_last(self):
+        """'~' 뒤에 숫자가 없으면 끝나는 날이 적혀 있지 않은 것이다. 시작하는 날을 옮긴 것을 믿으면 지금 신청할 수 있는 혜택이 끝난 것으로 보인다"""
+        for text, value in (("2026.02.02.(월) ~ 예산 소진 시까지", "2026-02-02"), ("2025.01.23.~", "2025-01-23"), ("2026. 4. ∼ 한도 소진", "2026-04-30"), ("20260202~", "2026-02-02")):
+            with self.subTest(text=text):
+                self.assertEqual(facts.day(value, text), "")
+        self.assertEqual(facts.day("2026-11-30", "2026.2.9.~11.30.까지(집중신청기간 : 2.9.~3.31.)"), "2026-11-30")
 
     def test_a_quote_may_carry_the_label_we_showed(self):
         """AI에게는 '기한: '을 앞에 붙여 보여 준다. 그것까지 옮겼다고 맞는 날짜를 버리지 않는다"""

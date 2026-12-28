@@ -1,4 +1,4 @@
-"""혜택 자료를 화면 카드로 바꾼다. 금액과 접수 끝남은 AI가 읽어 둔 값(facts.py)을 보여 주고, 여기서 글을 읽지 않는다."""
+"""혜택 자료를 화면 카드로 바꾼다. 금액과 접수 끝남은 AI가 읽어 둔 값(facts.py)과 확인할 때(confirm.py) 안 것을 보여 주고, 여기서 글을 읽지 않는다."""
 import re
 from datetime import date, datetime, timedelta, timezone
 

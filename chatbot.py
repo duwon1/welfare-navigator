@@ -211,7 +211,7 @@ def turn(data: dict) -> dict:
                 ranked = [h for h in ranked if h.idx not in dropped]
             if best or maybe:                                # 글자가 걸린 혜택이 없어 준비한 안내(relax, loose)는 필요 없다
                 total = result["total"] = total + sum(h.idx not in known for h in best + maybe)      # '더 보기'의 남은 수를 셀 때 쓴다
-                result.update(hits=show(best, closed), maybe=show(maybe, closed), relax=[], loose=False)
+                result.update(hits=show(best), maybe=show(maybe, closed), relax=[], loose=False)
         if not best and not maybe:
             result["others"] = show(ranked[:PAGE])
     except llm.LLMUnavailable as e:                          # 조건은 그대로 돌려줘서 다시 시도할 수 있게 한다

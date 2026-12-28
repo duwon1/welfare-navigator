@@ -42,13 +42,17 @@ def _won(won: int) -> str:
 
 def day(value, quote: str) -> str:
     """실제 있는 날이고, 그 해가 글에 있고, 적힌 숫자와 어긋나지 않을 때만 받는다.
-    '2026년 상반기'처럼 해 말고 다른 숫자가 없으면 달은 AI가 옮긴 것을 믿는다. '2025-07-14 ~ 예산소진'을 12월 31일이라고 한 것은 짐작이다."""
+    '2026년 상반기'처럼 해 말고 다른 숫자가 없으면 달은 AI가 옮긴 것을 믿는다. '2025-07-14 ~ 예산소진'에는 끝나는 날이 없어 받지 않는다."""
     try:
         last = date.fromisoformat(value)
     except (TypeError, ValueError):
         return ""
+    if re.search(r"[~∼～〜]\D*$", quote):
+        return ""
     numbers, year = {int(n) for n in re.findall(r"\d+", quote)}, {last.year, last.year % 100}
-    return last.isoformat() if f"{last:%Y%m%d}" in _squash(quote) or (year & numbers and (last.month in numbers or not numbers - year)) else ""
+    with_month = year & numbers and last.month in numbers
+    only_year = numbers <= year and (last.year in numbers or f"{last:%y}년" in _squash(quote))      # '매월 26일'의 26은 해가 아니다
+    return last.isoformat() if f"{last:%Y%m%d}" in _squash(quote) or with_month or only_year else ""
 
 
 def _pick(table, value):

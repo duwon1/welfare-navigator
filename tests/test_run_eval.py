@@ -2,6 +2,7 @@
 import json
 import sys
 import unittest
+from datetime import date
 from pathlib import Path
 from unittest import mock
 
@@ -90,6 +91,17 @@ class PartsTests(unittest.TestCase):
         self.assertIn("4개", said)
         self.assertIn("놓친 것 ['D1'], 끝나지 않았는데 끝났다고 한 것 ['D2']", said)
         self.assertEqual([r["said"] for r in self.saved["closed"]], ["2026-06-30", "", "2026-06-30", ""])      # 틀린 까닭을 볼 수 있게 AI가 옮긴 날도 남긴다
+
+    def test_closed_exam_asks_every_question_and_uses_the_day_the_answers_were_written(self):
+        """네 개씩 묻는다. 정답은 2026-12-28을 오늘로 보고 적은 것이라, 다른 날 풀어도 같은 날로 견준다"""
+        cases = [{"id": f"D{n}", "benefit": f"b{n % 4}", "name": "혜택", "closed": False} for n in range(6)]
+        rows = lambda count: {"checks": [{"number": n, "last_day": "2026-12-31", "score": 2} for n in range(1, count + 1)]}
+        for it in self.items:
+            it["deadline"] = "2026. 12. 1. ~ 12. 31."
+        import confirm
+        with mock.patch.object(confirm.cards, "today", return_value=date(2027, 3, 1)):
+            said = self.run_parts("closed", cases, rows(4), rows(2))
+        self.assertIn("[기한] 6개. 끝난 것 0개 중 놓친 것 [], 끝나지 않았는데 끝났다고 한 것 []", said)
 
     def test_the_second_closed_exam_is_graded_the_same_way(self):
         said = self.run_parts("closed2", [{"id": "F1", "benefit": "b0", "name": "혜택 0", "closed": True}], {"checks": [{"number": 1, "last_day": "2026-06-30", "score": 2}]})
