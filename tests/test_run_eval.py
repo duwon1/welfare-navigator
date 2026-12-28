@@ -91,6 +91,11 @@ class PartsTests(unittest.TestCase):
         self.assertIn("놓친 것 ['D1'], 끝나지 않았는데 끝났다고 한 것 ['D2']", said)
         self.assertEqual([r["said"] for r in self.saved["closed"]], ["2026-06-30", "", "2026-06-30", ""])      # 틀린 까닭을 볼 수 있게 AI가 옮긴 날도 남긴다
 
+    def test_the_second_closed_exam_is_graded_the_same_way(self):
+        said = self.run_parts("closed2", [{"id": "F1", "benefit": "b0", "name": "혜택 0", "closed": True}], {"checks": [{"number": 1, "last_day": "2026-06-30", "score": 2}]})
+        self.assertIn("[기한] 1개. 끝난 것 1개 중 놓친 것 []", said)
+        self.assertEqual(list(self.saved)[-1], "closed2")
+
     def test_unreadable_replies_are_wrong_even_when_nothing_was_expected(self):
         """정답이 처음 상태와 같은 문제는, 읽지 못한 답도 맞은 것처럼 보인다"""
         case = {"id": "E1", "message": "안녕하세요", "before": {}, "asked": None, "expected": {"target": "me", "region": None, "age": None, "status": {}, "income": None}}

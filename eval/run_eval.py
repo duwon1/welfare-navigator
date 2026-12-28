@@ -5,7 +5,7 @@
       python eval/run_eval.py --practice      (고칠 때 쓰는 연습용 상황 scenarios5.json 만)
       python eval/run_eval.py --income        (가족 수와 소득을 말하는 문장 income.json 만)
       python eval/run_eval.py --words         (알아듣기 새 문장 words.json 과 화면의 혜택에 대한 질문 card_questions.json)
-      python eval/run_eval.py --parts income household extraction words closed      (적은 부분만 차례로. 고치기 전 버전의 폴더에서도 돌릴 수 있다)
+      python eval/run_eval.py --parts income household extraction words closed closed2      (적은 부분만 차례로. 고치기 전 버전의 폴더에서도 돌릴 수 있다)
 (필요: GEMINI_API_KEY, data/ 의 혜택 자료)
 고치기 전 버전은 커밋 22168e0 을 꺼낸 폴더이고, 같은 혜택 자료를 data/ 에 넣어 둔다. results/ 의 앞선 결과는 그때의 평가 코드로 만들었다.
 """
@@ -139,7 +139,7 @@ def solve_parts(names: list[str]) -> None:
     results = {"data_date": chatbot._gov.collected_at[:10]}
     for name in names:
         cases = load(f"{name}.json")
-        if name == "closed":                             # 화면처럼 네 개씩 묻는다. 자료에서 사라진 혜택은 뺀다
+        if name.startswith("closed"):                             # 화면처럼 네 개씩 묻는다. 자료에서 사라진 혜택은 뺀다
             here = {it["id"] for it in chatbot._gov.items}
             cases = [c for c in cases if c["benefit"] in here]
             rows = [r for group in as_far_as_possible(read_closed, [cases[n:n + 4] for n in range(0, len(cases), 4)]) for r in group["rows"]]

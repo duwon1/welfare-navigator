@@ -65,7 +65,7 @@ jobs:
           MESSAGE: ${{ github.event.head_commit.message }}
           GEMINI_MODEL: ${{ (contains(github.event.head_commit.message, '[평가 연습 대화]') || contains(github.event.head_commit.message, '[평가 소득]') || contains(github.event.head_commit.message, '[평가 읽기]') || contains(github.event.head_commit.message, '[평가 새말 3.1]')) && 'gemini-3.1-flash-lite' || 'gemini-3.5-flash-lite' }}      # 연습은 최종 시험과 하루 한도를 나눠 쓴다. 소득 문장을 3.5로 풀려면 [평가 소득 3.5]
         run: |
-          if [[ "$MESSAGE" =~ \[평가\ 부분:\ ([a-z\ ]+)\] ]]; then .venv/bin/python eval/run_eval.py --parts ${BASH_REMATCH[1]}
+          if [[ "$MESSAGE" =~ \[평가\ 부분:\ ([a-z0-9\ ]+)\] ]]; then .venv/bin/python eval/run_eval.py --parts ${BASH_REMATCH[1]}
           elif [[ "$MESSAGE" == *"[평가 부분"* ]]; then echo "부분 이름을 읽지 못했습니다. 영문 이름을 띄어쓰기로 이어 적으세요."; exit 1      # 잘못 적었을 때 가장 긴 시험이 돌지 않게 한다
           elif [ "$DEV" = true ]; then .venv/bin/python eval/run_eval.py --dev
           elif [ "$READ" = true ]; then .venv/bin/python eval/read_exam.py
