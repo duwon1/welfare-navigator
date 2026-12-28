@@ -79,7 +79,8 @@ class RouteTests(unittest.TestCase):
 
     def test_every_icon_the_script_draws_is_on_the_page(self):
         html, script = self.client.get("/").get_data(as_text=True), (Path(server.app.static_folder) / "chat.js").read_text(encoding="utf-8")
-        names = set(re.findall(r"icon\('(\w+)'", script)) | set(cards.KINDS.values()) | {"etc"}
+        names = set(re.findall(r"(?:icon\(|flag\('[^']*', )'(\w+)'", script)) | set(cards.KINDS.values()) | {"etc"}
+        self.assertLessEqual({"check", "question", "find"}, names)
         self.assertEqual([n for n in sorted(names) if f'id="i-{n}"' not in html], [])
 
     def test_every_icon_can_be_drawn_as_a_line(self):

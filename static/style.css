@@ -110,10 +110,10 @@ svg { display: block; flex: none; }
   .answer:hover { background: #d6e2ff; }
   .answer.skip:hover { background: #e4e8ef; }
   .pill:hover, .who select:hover { background: #e9edf3; }
-  .tile:hover { box-shadow: inset 0 0 0 2px var(--blue), 0 12px 26px #2461ff29; translate: 0 -4px; }
+  .tile:hover { box-shadow: inset 0 0 0 2px var(--blue), 0 12px 26px #2461ff29; }
+  .tile:hover .icon { translate: 0 -4px; }
   .card:hover { box-shadow: 0 10px 28px #191f2814; }
-  .tile:hover .icon svg, .card:hover .icon svg { animation: draw .7s ease-out; }
-  .answer:hover, .more:hover { translate: 0 -2px; }
+  .tile:hover .icon use, .card:hover .icon use { animation: draw .7s ease-out; }
   .go:hover svg { translate: 5px 0; }
   .send:not(:disabled):hover svg { translate: 0 -3px; }
   .top button:hover svg { rotate: -60deg; }
@@ -122,28 +122,29 @@ svg { display: block; flex: none; }
   .top button:hover { color: var(--blue); }
   .send:not(:disabled):hover { background: var(--blue-deep); }
 }
-button, .go, .input-row, .who select { transition: background-color .15s, box-shadow .15s, color .15s, scale .15s var(--ease), translate .15s var(--ease); }
+button, .go, .input-row, .who select { transition: background-color .15s, box-shadow .15s, color .15s, filter .15s; }
 .busy .answer, .busy .pill, .busy .more, .busy .tile { opacity: .55; }
 .busy .results { opacity: .5; }
 .results { transition: opacity .15s; }
 
 /* ---------- 움직임 ----------
    .fresh 는 방금 나온 것에만 잠깐 붙는다(chat.js의 reveal). --t: 앞의 말이 끝나는 때, --n: 몇 번째인지.
-   자리와 크기는 그대로 두고 비침, 옮기기, 크기만 바꿔서 글이 밀리지 않는다. 끝없이 도는 것은 기다릴 때와 처음 화면의 아이콘뿐이다 */
-@keyframes rise { from { opacity: 0; transform: translateY(14px); } }
-@keyframes pop { from { opacity: 0; transform: scale(.7); } }
+   자리는 처음부터 잡아 둬 글이 밀리지 않는다. 아직 안 보이는 버튼과 링크는 눌리지 않는다(pointer-events).
+   누르는 것 자체는 옮기거나 줄이지 않는다. 손가락과 마우스 밑에서 빠져나가 눌리지 않는다. 끝없이 도는 것은 기다릴 때뿐이다 */
+@keyframes rise { from { opacity: 0; transform: translateY(14px); pointer-events: none; } }
+@keyframes pop { from { opacity: 0; transform: scale(.7); pointer-events: none; } }
 @keyframes send { from { opacity: 0; transform: translateY(26px) scale(.86); } }
 @keyframes wipe { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
 @keyframes mark { from { background-size: 0 38%; } }
 @keyframes draw { from { stroke-dasharray: 1; stroke-dashoffset: 1; } to { stroke-dasharray: 1; stroke-dashoffset: 0; } }
-@keyframes redraw { 0%, 100% { stroke-dasharray: 1; stroke-dashoffset: 1; } 9%, 95% { stroke-dasharray: 1; stroke-dashoffset: 0; } }
+@keyframes redraw { from { stroke-dasharray: 1; stroke-dashoffset: 1; } 9%, to { stroke-dasharray: 1; stroke-dashoffset: 0; } }
 
 /* 처음 화면 */
 .start h2, .start p { animation: rise .5s var(--ease) backwards; }
 .start p { animation-delay: 70ms; }
 .tile { animation: rise .5s var(--ease) backwards; animation-delay: calc(120ms + var(--n) * 60ms); }
 .tile .icon { animation: pop .5s var(--spring) backwards; animation-delay: calc(200ms + var(--n) * 60ms); }
-.tile .icon svg { animation: redraw 9s ease-in-out infinite backwards; animation-delay: calc(260ms + var(--n) * 130ms); }
+.tile .icon svg { animation: redraw 9s ease-in-out 3 backwards; animation-delay: calc(260ms + var(--n) * 130ms); }
 
 /* 대화: 내 말은 입력 칸에서 올라오고, 답은 말 → 질문 → 버튼 → 혜택의 차례로 나온다 */
 .user.fresh .bubble { animation: send .38s var(--spring) backwards; transform-origin: 100% 100%; }
@@ -178,8 +179,9 @@ button, .go, .input-row, .who select { transition: background-color .15s, box-sh
 .fresh .amount { animation: wipe .5s var(--ease) backwards; animation-delay: calc(var(--t) + 330ms + var(--n) * 380ms); }
 
 /* 누를 때 */
-button:not(:disabled):active, .go:active { scale: .95; }
-.top button svg, .go svg, .more svg, .send svg { transition: rotate .4s var(--ease), translate .2s var(--ease); }
+button:not(:disabled):active, .go:active { filter: brightness(.93); }
+.tile:active > *, .send:active svg, .pill:active svg { scale: .88; }
+.top button svg, .go svg, .send svg, .pill svg, .tile > * { transition: rotate .4s var(--ease), translate .2s var(--ease), scale .15s var(--ease); }
 .top button:active svg { rotate: -300deg; }
 .card { transition: box-shadow .25s; }
 
@@ -268,5 +270,5 @@ button:not(:disabled):active, .go:active { scale: .95; }
   .foot { display: block; }
 }
 @media (prefers-reduced-motion: reduce) {
-  *, ::before, ::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+  *, ::before, ::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; translate: none !important; scale: none !important; rotate: none !important; }
 }

@@ -47,23 +47,26 @@ function reveal(node, wait = 0) {
 const unsaid = window.Highlight && CSS.highlights ? new Highlight() : null;
 if (unsaid) CSS.highlights.set('unsaid', unsaid);
 function speak(text, time) {
-  if (!unsaid || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  const rest = new Range(), start = performance.now();
+  if (!unsaid || matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)').matches) return;      // 고대비 화면에서는 안 나온 글자가 색 띠로 보인다
+  const rest = new Range();
+  let start;
   rest.selectNodeContents(text);
   unsaid.add(rest);
   requestAnimationFrame(function next(now) {
-    const said = Math.floor(text.length * Math.max(0, now - start) / time);
+    start ??= now;
+    const said = Math.floor(text.length * (now - start) / time);
     if (said >= text.length || !unsaid.has(rest)) { unsaid.delete(rest); return; }
     rest.setStart(text, said);
     requestAnimationFrame(next);
   });
 }
-/* 기다리지 않고 누르거나 움직이면 남은 것을 바로 다 보여 준다 */
+/* 기다리지 않고 누르거나 움직이면 남은 것을 바로 다 보여 준다.
+   click을 먼저(capture) 받는다: 손을 댈 때(pointerdown) 보여 주면 그 자리에 막 나타난 버튼이 눌리고, 나중에 받으면 방금 누른 것의 답까지 다 나온 것으로 친다 */
 function hurry() {
   unsaid?.clear();
   document.querySelectorAll('.fresh').forEach(n => n.classList.remove('fresh'));
 }
-['pointerdown', 'wheel', 'keydown'].forEach(type => addEventListener(type, hurry, { passive: true }));
+['click', 'touchmove', 'wheel', 'keydown'].forEach(type => addEventListener(type, hurry, { passive: true, capture: true }));
 const merge = (base, change) => ({ ...base, ...change, status: { ...base.status, ...(change.status || {}) } });
 function without(base, field) {
   const next = { ...base, status: { ...base.status }, skipped: [...base.skipped, CONFIG.fields[field] || field], asked: 0 };      // 지운 조건은 다시 묻지 않는다
