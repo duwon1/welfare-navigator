@@ -23,7 +23,8 @@ import questions
 import understand
 
 MAX_INPUT_CHARS = 300      # 입력 길이 제한
-PAGE = 4                   # 관련 있을 수 있는 혜택을 한 번에 보여 주는 수
+PAGE = 4                   # 고른 혜택이 없을 때 처음 보여 주는 관련 혜택 수
+MORE = 50                  # 아래로 내릴 때 한 번에 이어 보내는 수. 적으면 빨리 내릴 때 1분 20번 제한에 걸려 다음 질문이 막힌다
 MAX_SHOWN = 12             # '그건 어디서 신청해?'에 쓸, 화면에 있는 혜택 수
 
 GREETING = "안녕하세요! 어떤 도움이 필요하신지 편하게 말씀해 주세요."
@@ -31,7 +32,7 @@ NO_DATA = "혜택 자료를 아직 준비하지 못했어요. 잠시 후 다시 
 TRY_LATER = "지금은 AI를 쓸 수 없어요. 잠시 후 다시 시도해 주세요."
 USED_UP = "오늘 쓸 수 있는 AI 횟수를 다 썼어요. 내일 다시 찾아 주세요."
 SAY_AGAIN = "제가 잘 알아듣지 못했어요. 다시 한번 말씀해 주시겠어요?"
-SEE_MORE = "지금 조건으로는 앞에서 보여 드린 혜택이 가장 가까워요. ‘더 보기’를 누르면 관련 혜택을 더 볼 수 있고, 상황을 더 알려 주시면 다시 골라 드릴게요."
+SEE_MORE = "지금 조건으로는 앞에서 보여 드린 혜택이 가장 가까워요. 혜택 목록 끝의 ‘더 보기’를 누르면 관련 혜택을 더 볼 수 있고, 상황을 더 알려 주시면 다시 골라 드릴게요."
 KEEP_GOING = "네, 더 찾고 싶은 혜택이 있으면 편하게 말씀해 주세요."
 QUESTION_TEXT = {
     "topic": "어떤 도움을 찾고 계세요?",
@@ -163,7 +164,7 @@ def turn(data: dict) -> dict:
     if not message and (offset or exclude):                  # 더 보기: 고른 혜택을 뺀 나머지를 검색 순서대로
         ranked = matcher.rank(index, state)
         rest = [h for h in ranked if index.items[h.idx]["id"] not in exclude]
-        return {**result, "others": show(rest[offset:offset + PAGE]), "total": len(ranked), "answer": ""}
+        return {**result, "others": show(rest[offset:offset + MORE]), "total": len(ranked), "answer": ""}
 
     key = json.dumps([str(cards.today()), cache.make_key(message), state, asked, shown], ensure_ascii=False)      # 날짜가 바뀌면 접수가 끝난 혜택이 있을 수 있다
     if saved := cache.get(key):

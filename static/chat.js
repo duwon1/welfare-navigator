@@ -1,14 +1,14 @@
 /* 대화 화면. 조건(state)은 이 화면이 들고 있다가 요청마다 보내고, 서버가 돌려준 값으로 바꾼다.
    버튼·조건 수정·더 보기는 message 없이 보낸다. 더 보기는 AI를 쓰지 않는다. */
 const $ = id => document.getElementById(id);
-const CONFIG = JSON.parse($('config').textContent);      // 대상, 조건 이름 (서버가 넣어 준다)
+const CONFIG = JSON.parse($('config').textContent);      // 조건 이름 (서버가 넣어 준다)
 const messagesEl = $('messages'), resultsEl = $('results'), input = $('input'), sendBtn = $('send'), statusEl = $('status');
 const EMPTY = { target: 'me', region: null, age: null, status: {}, household: null, earnings: null, income: null, percent: null, topic: '', terms: [], names: [], need: '', life: '', topic_from: '', skipped: [], asked: 0 };
 const INCOME = ['50% 이하', '51~75%', '76~100%', '101~200%', '200% 초과'];
 const ERROR_TEXT = '문제가 생겼어요. 잠시 후 다시 시도해 주세요.';
 const TOO_MANY_TEXT = '요청이 너무 많아요. 잠시 후 다시 시도해 주세요.';
 
-let state = { ...EMPTY }, asked = null, shown = [], busy = false, cancel = null;
+let state = { ...EMPTY }, asked = null, busy = false, cancel = null;
 
 /* ---------- 작은 도구 ---------- */
 function el(tag, cls, text) {
@@ -91,7 +91,6 @@ function conditionList() {
   return list;
 }
 function drawBar() {
-  $('target').value = state.target;
   const before = [...$('conditions').children].map(b => b.firstChild.data);
   $('conditions').replaceChildren(...conditionList().map(([field, text, label]) => {
     const b = button(before.includes(text) ? 'pill' : 'pill new', text, () => ask({ state: without(state, field) }, `${label} 조건 지우기`));
@@ -100,18 +99,9 @@ function drawBar() {
     return b;
   }));
 }
-$('target').addEventListener('change', e => {
-  const target = e.target.value;
-  const kept = state.topic_from ? {} : { topic: state.topic, terms: state.terms, names: state.names, life: state.life };      // 앞사람의 상황에서 나온 주제는 남기지 않는다
-  ask({ state: { ...EMPTY, target, region: state.region, ...kept } }, `${CONFIG.targets[target]}의 혜택 찾기`);
-});
-/* 닫힌 선택 칸에서 화살표를 누르면 윈도는 바로 다음 것을 고른다. 고르기도 전에 찾지 않게 목록부터 연다 */
-$('target').addEventListener('keydown', e => {
-  if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !e.altKey && e.target.showPicker) { e.preventDefault(); e.target.showPicker(); }
-});
 $('restart').addEventListener('click', () => {
   if (cancel) cancel.abort();                               // 답을 기다리던 중이면 그만둔다
-  state = { ...EMPTY }; asked = null; shown = [];
+  state = { ...EMPTY }; asked = null;
   started = false; current = null;
   messagesEl.replaceChildren(); resultsEl.replaceChildren();
   drawBar(); hello(); place();
@@ -127,7 +117,8 @@ function fact(list, label, value) {
   list.append(row);
 }
 function makeCard(src) {
-  const card = el('article', 'card'), mark = el('span', `icon ${src.kind}`), title = el('div');
+  const card = el('article', 'card'); card.dataset.id = src.id;
+  const mark = el('span', `icon ${src.kind}`), title = el('div');
   mark.append(icon(src.kind, 27));
   title.append(el('h3', '', src.name));
   if (src.summary) title.append(el('p', 'sum', src.summary));
@@ -207,32 +198,57 @@ function makeResult(data) {
   found.querySelectorAll('h2, .hint, .card, .more').forEach(e => e.style.setProperty('--n', e.matches('.card') ? n++ : n));
   return found;
 }
-/* AI가 고르지 않은 혜택. 고른 것이 있으면 버튼을 눌러야 보이고, 하나도 없으면 처음부터 보인다 */
+/* AI가 고르지 않은 혜택. 아래로 내리면 이어서 나온다. 고른 것이 하나도 없으면 처음부터 네 개가 보인다 */
 function addRelated(found, data) {
   const base = data.state, exclude = [...picksOf(data).map(h => h.id), ...data.dropped], left = data.total - exclude.length, cards = el('div', 'cards');
-  let offset = 0;
-  const more = button('more', '', async () => {
-    if (busy) return;
-    const next = await request({ state: base, offset, exclude });
-    if (next.mode === 'cancelled') return;
-    if (next.mode === 'unavailable') { addFailure(next); toBottom(); return; }
-    const picks = picksOf(data).map(h => h.id);             // 고른 혜택은 늘 남겨, 더 본 뒤에도 물어볼 수 있게 한다
-    shown = [...picks, ...[...shown, ...next.others.map(h => h.id)].filter(id => !picks.includes(id)).slice(picks.length - 12)];
-    add(next.others)?.querySelector('a.go')?.focus({ preventScroll: true });
-  });
+  let offset = 0, loading = false, failed = false;
+  const more = button('more', '', () => load(true));       // 내리지 않고 눌러도 되고, 이어 받지 못했을 때 다시 누른다
+  more.addEventListener('near', () => load(false));
+  /* 대화와 따로 받는다. "찾는 중"을 띄우지 않고, 그동안 말을 보낼 수도 있다 */
+  async function load(pressed) {
+    if (loading || (failed && !pressed)) return;
+    loading = true;
+    more.textContent = '더 불러오는 중이에요';
+    const tail = messagesEl.lastElementChild, next = await post({ state: base, offset, exclude });
+    loading = false;
+    failed = next.mode === 'unavailable';
+    if (failed) { more.textContent = '불러오지 못했어요. 다시 불러오기'; return; }
+    if (!wide.matches && tail !== messagesEl.lastElementChild) { label(); return; }      // 그사이 물었다. 위에 끼워 넣으면 새 답이 화면 밖으로 밀린다
+    if (!next.others.length) { more.remove(); return; }
+    const focused = document.activeElement, move = focused === more || (pressed && focused === document.body);      // 그사이 글을 쓰고 있으면 빼앗지 않는다
+    cards.setAttribute('aria-live', 'off');                 // 좁은 화면에서는 대화 안에 있다. 수십 장을 다 읽어 주지 않게 한다
+    const first = add(next.others);
+    if (move) first.querySelector('a.go')?.focus({ preventScroll: true });
+  }
+  const label = () => { more.textContent = `관련 있을 수 있는 혜택 더 보기 (${left - offset}개)`; };
   function add(hits) {
-    if (!offset && hits.length) more.before(...(picksOf(data).length ? [el('h2', '', '관련 있을 수 있는 혜택')] : []), cards);
+    if (!offset && hits.length) more.before(...(picksOf(data).length ? [el('h2', '', '관련 있을 수 있는 혜택'), el('p', 'hint', 'AI가 내용까지 확인하지는 않은 혜택이에요.')] : []), cards);
     const added = hits.map(makeCard);
     cards.append(...added);
-    inTurn(added);
+    added.forEach((c, i) => c.style.setProperty('--n', Math.min(i, 8) / 4));      // 많이 한꺼번에 오므로 간격을 줄인다
     if (found.isConnected) added.forEach(c => reveal(c));      // 처음 나온 결과는 통째로 움직인다
     offset += hits.length;
-    more.textContent = `관련 있을 수 있는 혜택 더 보기 (${left - offset}개)`;
-    if (offset >= left || (offset && !hits.length)) more.remove();
+    label();
+    if (offset >= left) more.remove();
     return added[0];
   }
   found.append(more);
   add(data.others);
+}
+
+/* 끝에 가까워지면 이어서 받는다. 답이 막 나오는 동안에 화면이 스스로 움직인 것과, 좁은 화면에서 결과 아래로 대화가 이어진 뒤의 것은 세지 않는다 */
+function nearEnd(e) {
+  const more = current?.node.querySelector('.more'), top = more?.getBoundingClientRect().top;
+  if (!more || busy || current.node.matches('.fresh') || !(wide.matches || messagesEl.lastElementChild === current.home)) return;
+  if (e.target !== document && !(wide.matches ? resultsEl : messagesEl).contains(e.target)) return;
+  if (top < innerHeight + 800) more.dispatchEvent(new Event('near'));
+}
+['scroll', 'wheel', 'touchmove'].forEach(type => addEventListener(type, nearEnd, { passive: true, capture: true }));
+/* "그건 어디서 신청해?"가 가리킬 혜택: 맨 앞의 네 개(고른 것은 모두 여기 든다)와 지금 눈앞에 있는 것 */
+function onScreen() {
+  const cards = current ? [...current.node.querySelectorAll('.card')] : [];
+  const seen = cards.filter(c => { const r = c.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight; });
+  return [...new Set([...cards.slice(0, 4), ...seen].map(c => c.dataset.id))].slice(0, 12);
 }
 
 /* ---------- 대화 ---------- */
@@ -286,18 +302,10 @@ function addFailure(data, again) {
 }
 
 /* 서버에 묻고 답을 돌려준다. 실패하면 mode가 unavailable이고, 다시 해 볼 만하면 retry가 true다 */
-async function request(body) {
-  busy = sendBtn.disabled = true;
-  document.body.classList.add('busy');
-  const loading = el('div', 'msg bot typing'), scan = el('div', 'scan');      // 돋보기가 혜택 카드 석 장을 훑는다
-  scan.append(el('i'), el('i'), el('i'), icon('find', 30));
-  loading.append(scan, el('span', '', '찾는 중이에요'));
-  messagesEl.append(loading);
-  if (body.offset === undefined) toBottom();              // 더 보기는 누른 자리에 이어진다
-  const stop = cancel = new AbortController();
+async function post(body, signal) {
   try {
     const res = await fetch('/api/chat', {
-      signal: stop.signal,
+      signal,
       method: 'POST', body: JSON.stringify(body),
       headers: { 'Content-Type': 'application/json' },
     });
@@ -309,19 +317,31 @@ async function request(body) {
     if (statusEl) statusEl.textContent = statusEl.dataset.label + data.total_tokens;
     return { retry: true, ...data };
   } catch (e) {
-    if (stop.signal.aborted) return { mode: 'cancelled' };
+    if (signal?.aborted) return { mode: 'cancelled' };
     return { mode: 'unavailable', answer: ERROR_TEXT, retry: true };
-  } finally {
-    loading.remove();
-    if (cancel === stop) cancel = null;
-    busy = sendBtn.disabled = false; document.body.classList.remove('busy');
   }
+}
+/* 대화에서 묻는다. 답을 기다리는 동안 "찾는 중"을 띄우고 다른 것을 묻지 못하게 한다 */
+async function request(body) {
+  busy = sendBtn.disabled = true;
+  document.body.classList.add('busy');
+  const loading = el('div', 'msg bot typing'), scan = el('div', 'scan');      // 돋보기가 혜택 카드 석 장을 훑는다
+  scan.append(el('i'), el('i'), el('i'), icon('find', 30));
+  loading.append(scan, el('span', '', '찾는 중이에요'));
+  messagesEl.append(loading);
+  toBottom();
+  const stop = cancel = new AbortController(), data = await post(body, stop.signal);
+  loading.remove();
+  if (cancel === stop) cancel = null;
+  busy = sendBtn.disabled = false; document.body.classList.remove('busy');
+  return data;
 }
 
 /* body: {message} 또는 {state}. say: 사용자가 한 말이나 누른 것. mine: 다시 시도할 때 이미 화면에 있는 말 */
 async function ask(body, say, mine) {
-  if (busy) { drawBar(); return; }
+  if (busy) return;
   started = true;
+  const shown = onScreen();                              // 내 말이 붙어 화면이 움직이기 전에 센다
   mine = mine || addMessage('user', say);
   place();
   const data = await request(body.message ? { message: body.message, state, asked, shown } : body);
@@ -329,7 +349,7 @@ async function ask(body, say, mine) {
   if (data.mode === 'unavailable') {                     // 조건과 버튼은 그대로 두고, 적은 말은 돌려준다
     if (body.message && !input.value) input.value = body.message;
     addFailure(data, () => { if (input.value === body.message) input.value = ''; ask(body, say, mine); });
-    drawBar(); toBottom();
+    toBottom();
     return;
   }
   const waiting = data.keep || !data.question && JSON.stringify({ ...state, need: '' }) === JSON.stringify({ ...data.state, need: '' });      // 화면의 혜택을 묻는 말, 되묻기, "고마워요": 앞의 질문은 아직 답을 기다린다
@@ -338,7 +358,6 @@ async function ask(body, say, mine) {
   const changed = facts(state) !== facts(data.state);
   state = data.state;
   if (!waiting) asked = data.question ? data.question.field : null;
-  if (picksOf(data).length || data.others.length) shown = [...picksOf(data), ...data.others].map(h => h.id);
   drawBar();
   const answer = showAnswer(data, changed);
   mine.scrollIntoView({ block: 'start' });
@@ -358,6 +377,4 @@ $('form').addEventListener('submit', e => {
   ask({ message: text }, text);
 });
 document.querySelectorAll('#examples .tile').forEach(b => b.addEventListener('click', () => { const text = b.querySelector('.say').textContent; ask({ message: text }, text); }));
-drawBar();
 hello();
-addEventListener('pageshow', () => drawBar());      // 뒤로 가기로 돌아오면 브라우저가 선택 칸을 옛 값으로 되돌린다
