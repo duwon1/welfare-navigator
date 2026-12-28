@@ -71,6 +71,14 @@ class CountTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             grade.count(RESULTS, self.key, votes)
 
+    def test_grading_counts_the_version_before_too(self):
+        hits = lambda *ids: [[i, i, ""] for i in ids]
+        results = {"talks": [{"id": "P01", "last": {"hits": hits("a"), "picked": 1, "best": 1}}], "current": {"P01": hits("b", "a")}, "current_best": {"P01": 1}}
+        key = {f"{g}{p}": ({"1": ["P01", "a", False], "2": ["P01", "b", False]} if p == 1 else {}) for g in "ABC" for p in (1, 2)}
+        votes = {n: {i: {"v": "맞음" if i == "1" else "안 맞음"} for i in ids} for n, ids in key.items()}
+        got = grade.count(results, key, votes)["all"]
+        self.assertEqual((got["top"], got["site_top"], got["site"], got["site_situations"]), ((1, 1), (0, 1), (1, 2), (1, 1)))
+
 
 if __name__ == "__main__":
     unittest.main()
