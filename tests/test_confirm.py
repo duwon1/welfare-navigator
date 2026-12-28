@@ -109,6 +109,23 @@ class ConfirmTests(unittest.TestCase):
             got = self.check([1, 2], index=index, picks=PICKS[:2], pool=PICKS[:2])
             self.assertEqual(got.dropped, [PICKS[0]])      # 접수가 끝났다고 점수가 오르지는 않는다
 
+    def test_a_deadline_only_ai_can_read_also_keeps_a_benefit_from_the_top(self):
+        """'상반기'가 지났는지는 뜻을 읽어야 안다. 날짜가 적혀 있지 않아 코드가 모르면 AI의 답을 쓴다"""
+        index = gov.GovIndex([item(0, deadline="2026년 상반기"), item(1)])
+        rows = [{"number": 1, "outcome": "", "closed": True, "score": 3}, {"number": 2, "outcome": "", "closed": False, "score": 3}]
+        got = self.check_raw(json.dumps({"checks": rows, "care": ""}, ensure_ascii=False), index=index, picks=PICKS[:2], pool=PICKS[:2])
+        self.assertEqual((got.best, got.maybe, got.closed), ([PICKS[1]], [PICKS[0]], {0}))
+        self.assertIn("closed", self.options["schema"]["properties"]["checks"]["items"]["required"])
+
+    def test_what_the_code_knows_to_be_closed_stays_closed(self):
+        """AI가 끝나지 않았다고 해도 자료의 마지막 날이 지났으면 끝난 것이다. 이상한 답은 끝나지 않은 것으로 본다"""
+        index = gov.GovIndex([item(0, facts={"last_day": "2026-05-06"}), item(1)])
+        for odd in (False, None, "true", 1):
+            rows = [{"number": 1, "closed": odd, "score": 3}, {"number": 2, "closed": odd, "score": 3}, {"number": 9, "closed": True, "score": 3}]
+            with self.subTest(odd=odd), mock.patch.object(confirm.cards, "today", return_value=datetime.date(2026, 12, 23)):
+                got = self.check_raw(json.dumps({"checks": rows}), index=index, picks=PICKS[:2], pool=PICKS[:2])
+                self.assertEqual((got.best, got.closed), ([PICKS[1]], {0}))
+
     def test_picks_that_were_only_similar_need_two_points(self):
         """"직접"이 하나도 없어 넘어온 것은 1점이거나 확인하지 못했으면 보여 주지 않는다 ('고양이 중성화'에 긴급복지가 나왔다)"""
         got = self.check([1, 1, 2, 0], direct=False)

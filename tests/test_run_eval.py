@@ -64,5 +64,37 @@ class IncomeTests(unittest.TestCase):
             self.assertTrue(run_eval.read_income({"id": "I03", "message": "혼자 살아요", "household": 1, "earnings": None})["right"])
 
 
+class PartsTests(unittest.TestCase):
+    """고친 부분만 다시 재는 시험. 채점이 틀리면 고친 것이 나아졌는지 잘못 알게 된다."""
+    def setUp(self):
+        import gov
+        self.items = [{"id": f"b{n}", "name": f"혜택 {n}", "summary": "", "target": "", "benefit": "", "org": "보건복지부", "org_type": "중앙행정기관", "deadline": "2026년 상반기", "views": 0, "source": "정부24", "cond": None} for n in range(4)]
+        for target, value in ((run_eval.chatbot, {"_gov": gov.GovIndex(self.items, "2026-12-28")}), (run_eval, {"save": self.keep})):
+            for name, one in value.items():
+                patcher = mock.patch.object(target, name, one)
+                patcher.start()
+                self.addCleanup(patcher.stop)
+
+    def keep(self, results):
+        self.saved = json.loads(json.dumps(results))
+
+    def run_parts(self, name, cases, *replies):
+        with mock.patch.object(run_eval, "load", return_value=cases), mock.patch("builtins.print") as said, \
+             mock.patch.object(run_eval, "patient_chat", side_effect=[(json.dumps(r, ensure_ascii=False), 1, "fake") for r in replies]):
+            run_eval.solve_parts([name])
+        return said.call_args[0][0]
+
+    def test_closed_exam_counts_misses_and_false_alarms_apart(self):
+        cases = [{"id": f"D{n}", "benefit": f"b{n}", "name": f"혜택 {n}", "closed": closed} for n, closed in enumerate((True, True, False, False))] + [{"id": "D9", "benefit": "없어진 혜택", "name": "", "closed": True}]
+        said = self.run_parts("closed", cases, {"checks": [{"number": n, "closed": closed, "score": 2} for n, closed in enumerate((True, False, True, False), 1)]})
+        self.assertIn("4개", said)
+        self.assertIn("놓친 것 ['D1'], 끝나지 않았는데 끝났다고 한 것 ['D2']", said)
+
+    def test_extraction_treats_one_person_and_living_alone_as_the_same(self):
+        case = {"id": "E1", "message": "혼자 살아요", "before": {}, "asked": None, "expected": {"target": "me", "region": None, "age": None, "status": {"single_household": True}, "income": None}}
+        said = self.run_parts("extraction", [case], {"household": {"value": 1, "quote": "혼자"}})
+        self.assertIn("맞음 1 / 1", said)
+
+
 if __name__ == "__main__":
     unittest.main()

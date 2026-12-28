@@ -5,6 +5,7 @@
       python eval/run_eval.py --practice      (고칠 때 쓰는 연습용 상황 scenarios5.json 만)
       python eval/run_eval.py --income        (가족 수와 소득을 말하는 문장 income.json 만)
       python eval/run_eval.py --words         (알아듣기 새 문장 words.json 과 화면의 혜택에 대한 질문 card_questions.json)
+      python eval/run_eval.py --parts income household extraction words closed      (적은 부분만 차례로. 고치기 전 버전의 폴더에서도 돌릴 수 있다)
 (필요: GEMINI_API_KEY, data/ 의 혜택 자료)
 고치기 전 버전은 커밋 22168e0 을 꺼낸 폴더이고, 같은 혜택 자료를 data/ 에 넣어 둔다. results/ 의 앞선 결과는 그때의 평가 코드로 만들었다.
 """
@@ -15,7 +16,9 @@ import statistics
 import subprocess
 import sys
 import time
+from datetime import date
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
@@ -29,6 +32,7 @@ import questions  # noqa: E402
 import understand  # noqa: E402
 from regions import SIDO_ALIASES  # noqa: E402
 
+CLOSED_ON = date(2026, 12, 28)
 EXAM = "scenarios6.json"               # 최종 문제. 결과를 보고 고치면 다음에는 새 문제를 쓴다
 FIELDS = ("target", "region", "age", "status", "income")
 WORK = ("job_seeking", "employee", "college", "pre_founder", "business")
@@ -85,7 +89,8 @@ def load(name: str) -> list[dict]:
 def read_message(case: dict) -> dict:
     before = conditions.clean_state(case["before"])
     update = understand.parse(chatbot._gov, case["message"], before, case["asked"], patient_chat)
-    return {"id": case["id"], "got": {k: update.state[k] for k in FIELDS}, "intent": update.intent, "dropped": update.dropped,
+    alone = {"single_household": True} if update.state["household"] == 1 else {}      # "혼자 산다"를 가족 수 1명으로 들어도 같은 말이다
+    return {"id": case["id"], "got": {**{k: update.state[k] for k in FIELDS}, "status": {**update.state["status"], **alone}}, "intent": update.intent, "dropped": update.dropped,
             "topic": update.state["topic"], "terms": update.state["terms"], "names": update.state["names"]}
 
 
@@ -107,6 +112,45 @@ def read_words(case: dict) -> dict:
            "region": ["모름", update.place] if update.place else [short[state["region"][0]], state["region"][1]] if state["region"] else None}
     wrong = {k: got[k] for k, v in case["expected"].items() if got[k] != v}
     return {"id": case["id"], "right": not wrong, "wrong": wrong, "topic": state["topic"], "terms": state["terms"], "names": state["names"], "need": state["need"], "dropped": update.dropped}
+
+
+def read_closed(cases: list[dict]) -> dict:
+    """혜택 네 개를 고른 것처럼 확인시키고, 접수가 끝났다고 했는지만 본다. 정답은 두 AI가 따로 적어 같은 것만 쓴다."""
+    import confirm
+    from matcher import Hit
+    where = {it["id"]: n for n, it in enumerate(chatbot._gov.items)}
+    raw = []
+
+    def chat(messages, **kwargs):
+        raw.append(patient_chat(messages, **kwargs))
+        return raw[-1]
+    picks = [Hit(where[c["benefit"]], 1.0, {}) for c in cases]
+    state = conditions.clean_state({"topic": cases[0]["name"], "need": f"{cases[0]['name']} 같은 지원을 찾는다"})
+    with mock.patch.object(confirm.cards, "today", return_value=CLOSED_ON):      # 정답을 적은 날. 다른 날 풀면 끝난 것이 달라진다
+        got = confirm.check(chatbot._gov, picks, picks, state, "", len(picks), chat)
+    said = {row.get("number"): row.get("closed") for row in llm.read_json(raw[-1][0]).get("checks", [])} if got.done else {}
+    return {"rows": [{"id": c["id"], "expected": c["closed"], "said": said.get(n), "shown": hit.idx in got.closed} for n, (c, hit) in enumerate(zip(cases, picks), 1)]}
+
+
+def solve_parts(names: list[str]) -> None:
+    results = {"data_date": chatbot._gov.collected_at[:10]}
+    for name in names:
+        cases = load(f"{name}.json")
+        if name == "closed":                             # 화면처럼 네 개씩 묻는다. 자료에서 사라진 혜택은 뺀다
+            here = {it["id"] for it in chatbot._gov.items}
+            cases = [c for c in cases if c["benefit"] in here]
+            rows = [r for group in as_far_as_possible(read_closed, [cases[n:n + 4] for n in range(0, len(cases), 4)]) for r in group["rows"]]
+            alarms, missed = ([r["id"] for r in rows if r["shown"] is not r["expected"] and r["shown"] is wrong] for wrong in (True, False))
+            print(f"[기한] {len(rows)}개. 끝난 것 {sum(r['expected'] for r in rows)}개 중 놓친 것 {missed}, 끝나지 않았는데 끝났다고 한 것 {alarms}", models)
+        else:
+            rows = as_far_as_possible({"extraction": read_message, "words": read_words}.get(name, read_income), cases)
+            if name == "extraction":
+                answers = {c["id"]: c for c in cases}
+                for r in rows:
+                    r["right"] = r["got"] == {k: answers[r["id"]]["expected"][k] for k in FIELDS}
+            print(f"[{name}] 맞음 {sum(r['right'] for r in rows)} / {len(rows)}, 틀린 것 {[r['id'] for r in rows if not r['right']]}", models)
+        results[name] = rows
+        save(results)
 
 
 def ask_card(case: dict) -> dict:
@@ -197,6 +241,9 @@ def save(results: dict) -> None:
 def main() -> None:
     llm.chat, limits.DEFAULT_DAILY_LIMIT = patient_chat, 10_000
     os.environ["GEMINI_MODEL_2"] = ""                # 모델이 섞이지 않게 첫 Gemini 모델만 쓴다
+    if sys.argv[1] == "--parts":
+        solve_parts(sys.argv[2:])
+        return
     if sys.argv[1] == "--dev":                       # 고치는 동안에는 연습용 문장만 푼다
         cases = load("dev.json")
         for case, r in zip(cases, as_far_as_possible(read_message, cases)):
