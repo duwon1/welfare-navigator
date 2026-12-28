@@ -1,12 +1,15 @@
 """서버 시작과 공개 주소에서의 동작 테스트 (실제 API·AI는 쓰지 않는다)."""
 import io
 import os
+import re
 import unittest
 from contextlib import contextmanager, redirect_stdout
 from datetime import datetime, timedelta
+from pathlib import Path
 from unittest import mock
 
 import app as server
+import cards
 import chatbot
 
 
@@ -73,6 +76,18 @@ class RouteTests(unittest.TestCase):
         html = self.client.get("/").get_data(as_text=True)
         for word in ("groqKey", "geminiKey", "dataKey", "settingsBtn", "localStorage"):
             self.assertNotIn(word, html)
+
+    def test_every_icon_the_script_draws_is_on_the_page(self):
+        html, script = self.client.get("/").get_data(as_text=True), (Path(server.app.static_folder) / "chat.js").read_text(encoding="utf-8")
+        names = set(re.findall(r"icon\('(\w+)'", script)) | set(cards.KINDS.values()) | {"etc"}
+        self.assertEqual([n for n in sorted(names) if f'id="i-{n}"' not in html], [])
+
+    def test_every_icon_can_be_drawn_as_a_line(self):
+        """아이콘은 길이를 1로 맞춘 선이라야 처음부터 끝까지 그려지는 것처럼 보인다."""
+        symbols = "".join(re.findall(r"<symbol.*?</symbol>", self.client.get("/").get_data(as_text=True), re.S))
+        shapes = re.findall(r"<(?:path|circle|rect)\b[^>]*>", symbols)
+        self.assertGreater(len(shapes), 20)
+        self.assertEqual([s for s in shapes if 'pathLength="1"' not in s], [])
 
     def test_removed_routes_are_gone(self):
         self.assertEqual(self.client.get("/api/config").status_code, 404)

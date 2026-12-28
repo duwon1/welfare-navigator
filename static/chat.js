@@ -30,6 +30,27 @@ function icon(name, size = 20) {
   svg.append(use);
   return svg;
 }
+
+/* ---------- 움직임: 모양은 style.css, 순서는 여기 ---------- */
+const TALK = 450, REVEAL = 1600;      // ms. 말이 다 나오는 데 걸리는 가장 긴 시간, 답 하나의 움직임이 모두 끝나는 시간
+const wordsIn = text => text.split(/(\s+)/).filter(Boolean);
+const talkTime = text => Math.min(TALK, 45 * wordsIn(text).filter(w => w.trim()).length);
+const inTurn = nodes => [...nodes].forEach((n, i) => n.style.setProperty('--n', i));      // 차례로 나타날 순서
+/* 새로 나온 것만 움직인다. 화면 크기가 바뀌어 자리를 옮길 때 다시 움직이지 않게 표시를 곧 지운다 */
+function reveal(node, wait = 0) {
+  node.style.setProperty('--t', `${wait}ms`);
+  node.classList.add('fresh');
+  setTimeout(() => node.classList.remove('fresh'), wait + REVEAL);
+  return node;
+}
+/* 한 단어씩 나타나는 말. 자리는 처음부터 모두 차지해서 화면이 밀리지 않는다 */
+function speech(text) {
+  const bubble = el('div', 'bubble'), parts = wordsIn(text).map(w => w.trim() ? el('span', 'word', w) : w), words = parts.filter(p => p instanceof Element);
+  bubble.append(...parts);
+  bubble.style.setProperty('--step', `${talkTime(text) / words.length}ms`);
+  inTurn(words);
+  return bubble;
+}
 const merge = (base, change) => ({ ...base, ...change, status: { ...base.status, ...(change.status || {}) } });
 function without(base, field) {
   const next = { ...base, status: { ...base.status }, skipped: [...base.skipped, CONFIG.fields[field] || field], asked: 0 };      // 지운 조건은 다시 묻지 않는다
@@ -55,8 +76,9 @@ function conditionList() {
 }
 function drawBar() {
   $('target').value = state.target;
+  const before = [...$('conditions').children].map(b => b.firstChild.data);
   $('conditions').replaceChildren(...conditionList().map(([field, text, label]) => {
-    const b = button('pill', text, () => ask({ state: without(state, field) }, `${label} 조건 지우기`));
+    const b = button(before.includes(text) ? 'pill' : 'pill new', text, () => ask({ state: without(state, field) }, `${label} 조건 지우기`));
     b.setAttribute('aria-label', `${text} 지우기`);
     b.append(icon('x', 16));
     return b;
@@ -165,6 +187,7 @@ function makeResult(data) {
   if (data.hits.length) found.append(...(data.loose ? [] : [el('h2', 'part', '가장 맞는 혜택')]), cardList(data.hits));
   if (data.maybe.length) found.append(el('h2', 'part', '함께 살펴볼 혜택'), el('p', 'hint', '꼭 맞는지는 확실하지 않아요. 자세한 내용을 확인해 보세요.'), cardList(data.maybe));
   if (data.total > picksOf(data).length + data.dropped.length) addRelated(found, data);
+  inTurn(found.querySelectorAll('.card'));
   return found;
 }
 /* AI가 고르지 않은 혜택. 고른 것이 있으면 버튼을 눌러야 보이고, 하나도 없으면 처음부터 보인다 */
@@ -184,6 +207,8 @@ function addRelated(found, data) {
     if (!offset && hits.length) more.before(...(picksOf(data).length ? [el('h2', '', '관련 있을 수 있는 혜택')] : []), cards);
     const added = hits.map(makeCard);
     cards.append(...added);
+    inTurn(added);
+    if (found.isConnected) added.forEach(c => reveal(c));      // 처음 나온 결과는 통째로 움직인다
     offset += hits.length;
     more.textContent = `관련 있을 수 있는 혜택 더 보기 (${left - offset}개)`;
     if (offset >= left || (offset && !hits.length)) more.remove();
@@ -196,8 +221,8 @@ function addRelated(found, data) {
 /* ---------- 대화 ---------- */
 function addMessage(role, text) {
   const wrap = el('div', `msg ${role}`);
-  if (text) wrap.append(el('div', 'bubble', text));
-  messagesEl.append(wrap);
+  if (text) wrap.append(role === 'bot' ? speech(text) : el('div', 'bubble', text));
+  messagesEl.append(reveal(wrap, role === 'bot' ? talkTime(text) : 0));
   return wrap;
 }
 const toBottom = () => messagesEl.lastElementChild?.scrollIntoView({ block: 'end' });      // 휴대폰을 눕히면 대화 칸이 아니라 화면 전체가 움직인다
@@ -214,6 +239,7 @@ function askBox(q) {
   q.options.forEach(o => answers.append(button('answer', o.label, () => ask({ state: merge(state, o.set) }, o.label))));
   const skip = ['household', 'earnings'].includes(q.field) ? '잘 모르겠어요' : '건너뛰기';
   answers.append(button('answer skip', skip, () => ask({ state: { ...state, skipped: [...state.skipped, q.field] } }, skip)));
+  inTurn(answers.children);
   box.append(answers);
   return box;
 }
@@ -227,7 +253,7 @@ function showAnswer(data, changed) {
     data.relax.forEach(r => box.append(button('answer', `${r.label} 조건 지우기 (${r.count}개)`, () => ask({ state: without(state, r.field) }, `${r.label} 조건 지우기`))));
     wrap.append(box);
   }
-  if (picksOf(data).length || data.others.length) showResult(makeResult(data), wrap);
+  if (picksOf(data).length || data.others.length) showResult(reveal(makeResult(data), talkTime(text) + 100), wrap);      // 말, 질문, 혜택의 차례로
   else if (changed && current && !data.keep) { current.home.append(current.node); current = null; resultsEl.replaceChildren(); place(); }      // 지난 조건의 결과를 남기지 않는다
   return wrap;
 }
@@ -244,8 +270,9 @@ function addFailure(data, again) {
 async function request(body) {
   busy = sendBtn.disabled = true;
   document.body.classList.add('busy');
-  const loading = el('div', 'msg bot typing');
-  loading.append(el('i'), el('i'), el('i'), el('span', '', '찾는 중이에요'));
+  const loading = el('div', 'msg bot typing'), scan = el('div', 'scan');      // 돋보기가 혜택 카드 석 장을 훑는다
+  scan.append(el('i'), el('i'), el('i'), icon('find', 30));
+  loading.append(scan, el('span', '', '찾는 중이에요'));
   messagesEl.append(loading);
   if (body.offset === undefined) toBottom();              // 더 보기는 누른 자리에 이어진다
   const stop = cancel = new AbortController();
