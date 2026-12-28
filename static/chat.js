@@ -30,6 +30,43 @@ function icon(name, size = 20) {
   svg.append(use);
   return svg;
 }
+
+/* ---------- 움직임: 모양은 style.css, 순서와 때는 여기 ---------- */
+const LETTER = 32, TALK = 2200, REVEAL = 2400;      // ms. 한 글자가 나오는 시간, 긴 말이 다 나오는 데 걸리는 가장 긴 시간, 말이 끝난 뒤 나머지가 모두 나오는 시간
+const talkTime = text => Math.min(TALK, LETTER * text.length);
+const inTurn = nodes => [...nodes].forEach((n, i) => n.style.setProperty('--n', i));      // 차례로 나타날 순서
+/* 새로 나온 것만 움직인다. 화면 크기가 바뀌어 자리를 옮길 때 다시 움직이지 않게 표시를 곧 지운다 */
+function reveal(node, wait = 0) {
+  node.style.setProperty('--t', `${wait}ms`);
+  node.classList.add('fresh');
+  setTimeout(() => node.classList.remove('fresh'), wait + REVEAL);
+  return node;
+}
+/* 한 글자씩 나오는 말. 글은 처음부터 다 넣고 아직 안 나온 글자만 투명하게 칠한다. 그래서 화면이 밀리지 않고, 화면 읽기 프로그램은 온전한 문장을 읽는다.
+   이렇게 칠하지 못하는 옛 브라우저와 "움직임 줄이기"를 켠 기기에서는 한 번에 보인다 */
+const unsaid = window.Highlight && CSS.highlights ? new Highlight() : null;
+if (unsaid) CSS.highlights.set('unsaid', unsaid);
+function speak(text, time) {
+  if (!unsaid || matchMedia('(prefers-reduced-motion: reduce), (forced-colors: active)').matches) return;      // 고대비 화면에서는 안 나온 글자가 색 띠로 보인다
+  const rest = new Range();
+  let start;
+  rest.selectNodeContents(text);
+  unsaid.add(rest);
+  requestAnimationFrame(function next(now) {
+    start ??= now;
+    const said = Math.floor(text.length * (now - start) / time);
+    if (said >= text.length || !unsaid.has(rest)) { unsaid.delete(rest); return; }
+    rest.setStart(text, said);
+    requestAnimationFrame(next);
+  });
+}
+/* 기다리지 않고 누르거나 움직이면 남은 것을 바로 다 보여 준다.
+   click을 먼저(capture) 받는다: 손을 댈 때(pointerdown) 보여 주면 그 자리에 막 나타난 버튼이 눌리고, 나중에 받으면 방금 누른 것의 답까지 다 나온 것으로 친다 */
+function hurry() {
+  unsaid?.clear();
+  document.querySelectorAll('.fresh').forEach(n => n.classList.remove('fresh'));
+}
+['click', 'touchmove', 'wheel', 'keydown'].forEach(type => addEventListener(type, hurry, { passive: true, capture: true }));
 const merge = (base, change) => ({ ...base, ...change, status: { ...base.status, ...(change.status || {}) } });
 function without(base, field) {
   const next = { ...base, status: { ...base.status }, skipped: [...base.skipped, CONFIG.fields[field] || field], asked: 0 };      // 지운 조건은 다시 묻지 않는다
@@ -55,8 +92,9 @@ function conditionList() {
 }
 function drawBar() {
   $('target').value = state.target;
+  const before = [...$('conditions').children].map(b => b.firstChild.data);
   $('conditions').replaceChildren(...conditionList().map(([field, text, label]) => {
-    const b = button('pill', text, () => ask({ state: without(state, field) }, `${label} 조건 지우기`));
+    const b = button(before.includes(text) ? 'pill' : 'pill new', text, () => ask({ state: without(state, field) }, `${label} 조건 지우기`));
     b.setAttribute('aria-label', `${text} 지우기`);
     b.append(icon('x', 16));
     return b;
@@ -137,7 +175,7 @@ function place() {
   $('examples').hidden = started && !(wide.matches && !current);
   document.body.classList.toggle('started', started);
 }
-wide.addEventListener('change', place);
+wide.addEventListener('change', () => { hurry(); place(); });
 function showResult(node, home) {
   if (current) current.home.append(current.node);
   current = { node, home };
@@ -165,6 +203,8 @@ function makeResult(data) {
   if (data.hits.length) found.append(...(data.loose ? [] : [el('h2', 'part', '가장 맞는 혜택')]), cardList(data.hits));
   if (data.maybe.length) found.append(el('h2', 'part', '함께 살펴볼 혜택'), el('p', 'hint', '꼭 맞는지는 확실하지 않아요. 자세한 내용을 확인해 보세요.'), cardList(data.maybe));
   if (data.total > picksOf(data).length + data.dropped.length) addRelated(found, data);
+  let n = 0;                                              // 제목과 '더 보기'는 바로 뒤에 올 카드와 함께 나온다
+  found.querySelectorAll('h2, .hint, .card, .more').forEach(e => e.style.setProperty('--n', e.matches('.card') ? n++ : n));
   return found;
 }
 /* AI가 고르지 않은 혜택. 고른 것이 있으면 버튼을 눌러야 보이고, 하나도 없으면 처음부터 보인다 */
@@ -184,6 +224,8 @@ function addRelated(found, data) {
     if (!offset && hits.length) more.before(...(picksOf(data).length ? [el('h2', '', '관련 있을 수 있는 혜택')] : []), cards);
     const added = hits.map(makeCard);
     cards.append(...added);
+    inTurn(added);
+    if (found.isConnected) added.forEach(c => reveal(c));      // 처음 나온 결과는 통째로 움직인다
     offset += hits.length;
     more.textContent = `관련 있을 수 있는 혜택 더 보기 (${left - offset}개)`;
     if (offset >= left || (offset && !hits.length)) more.remove();
@@ -196,8 +238,10 @@ function addRelated(found, data) {
 /* ---------- 대화 ---------- */
 function addMessage(role, text) {
   const wrap = el('div', `msg ${role}`);
-  if (text) wrap.append(el('div', 'bubble', text));
-  messagesEl.append(wrap);
+  const bubble = el('div', 'bubble', text), time = role === 'bot' ? talkTime(text) : 0;
+  if (text) wrap.append(bubble);
+  messagesEl.append(reveal(wrap, time));
+  if (time) speak(bubble.firstChild, time);
   return wrap;
 }
 const toBottom = () => messagesEl.lastElementChild?.scrollIntoView({ block: 'end' });      // 휴대폰을 눕히면 대화 칸이 아니라 화면 전체가 움직인다
@@ -214,6 +258,7 @@ function askBox(q) {
   q.options.forEach(o => answers.append(button('answer', o.label, () => ask({ state: merge(state, o.set) }, o.label))));
   const skip = ['household', 'earnings'].includes(q.field) ? '잘 모르겠어요' : '건너뛰기';
   answers.append(button('answer skip', skip, () => ask({ state: { ...state, skipped: [...state.skipped, q.field] } }, skip)));
+  inTurn(answers.children);
   box.append(answers);
   return box;
 }
@@ -227,7 +272,7 @@ function showAnswer(data, changed) {
     data.relax.forEach(r => box.append(button('answer', `${r.label} 조건 지우기 (${r.count}개)`, () => ask({ state: without(state, r.field) }, `${r.label} 조건 지우기`))));
     wrap.append(box);
   }
-  if (picksOf(data).length || data.others.length) showResult(makeResult(data), wrap);
+  if (picksOf(data).length || data.others.length) showResult(reveal(makeResult(data), talkTime(text) + (q ? 500 : 200)), wrap);      // 말, 질문, 혜택의 차례로
   else if (changed && current && !data.keep) { current.home.append(current.node); current = null; resultsEl.replaceChildren(); place(); }      // 지난 조건의 결과를 남기지 않는다
   return wrap;
 }
@@ -244,8 +289,9 @@ function addFailure(data, again) {
 async function request(body) {
   busy = sendBtn.disabled = true;
   document.body.classList.add('busy');
-  const loading = el('div', 'msg bot typing');
-  loading.append(el('i'), el('i'), el('i'), el('span', '', '찾는 중이에요'));
+  const loading = el('div', 'msg bot typing'), scan = el('div', 'scan');      // 돋보기가 혜택 카드 석 장을 훑는다
+  scan.append(el('i'), el('i'), el('i'), icon('find', 30));
+  loading.append(scan, el('span', '', '찾는 중이에요'));
   messagesEl.append(loading);
   if (body.offset === undefined) toBottom();              // 더 보기는 누른 자리에 이어진다
   const stop = cancel = new AbortController();

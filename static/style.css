@@ -10,6 +10,8 @@
   --bg: #f2f4f8;
   --card: #fff;
   --edge: #7c8798;
+  --ease: cubic-bezier(.2, .8, .2, 1);          /* 들어올 때: 빠르게 와서 천천히 멈춘다 */
+  --spring: cubic-bezier(.34, 1.56, .64, 1);    /* 톡 튀어나올 때 */
 }
 * { box-sizing: border-box; }
 html { font-size: 106.25%; -webkit-text-size-adjust: 100%; }      /* 17px. 브라우저의 글자 크기 설정을 따른다 */
@@ -29,7 +31,7 @@ svg { display: block; flex: none; }
 .top { display: flex; justify-content: space-between; align-items: center; padding: calc(8px + env(safe-area-inset-top)) 18px 4px; }
 .top h1 { font-size: 1.2rem; font-weight: 800; }
 .top button { display: flex; align-items: center; gap: 6px; min-height: 44px; color: var(--sub); font-size: .95rem; font-weight: 600; }
-.messages { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 8px 16px 16px; display: flex; flex-direction: column; gap: 18px; }
+.messages { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scroll-behavior: smooth; padding: 8px 16px 16px; display: flex; flex-direction: column; gap: 18px; }
 .app:has(#examples:not([hidden])) .messages { flex: none; }
 .results { display: none; }
 
@@ -56,12 +58,10 @@ svg { display: block; flex: none; }
 .answers.few .answer { flex: 1; padding: 0 8px; }
 .answer.skip { background: var(--bg); color: var(--sub); font-weight: 600; }
 .typing { flex-direction: row; align-items: center; color: var(--sub); }
-.typing i { width: 8px; height: 8px; border-radius: 50%; background: var(--blue); animation: hop 1s infinite ease-in-out; }
-.typing i:nth-child(2) { animation-delay: .15s; }
-.typing i:nth-child(3) { animation-delay: .3s; }
-.typing { gap: 6px; }
-.typing span { margin-left: 6px; }
-@keyframes hop { 0%, 60%, 100% { transform: none; opacity: .45; } 30% { transform: translateY(-5px); opacity: 1; } }
+.typing { gap: 14px; }
+.scan { position: relative; display: flex; gap: 6px; padding: 8px 0; }
+.scan i { width: 30px; height: 38px; border-radius: 9px; background: linear-gradient(var(--blue) 0 0) 7px 9px / 10px 4px, linear-gradient(#c3cddd 0 0) 7px 18px / 16px 3px, linear-gradient(#c3cddd 0 0) 7px 25px / 12px 3px, var(--card); background-repeat: no-repeat; box-shadow: 0 1px 4px #191f2826; }
+.scan svg { position: absolute; left: 8px; top: 18px; color: var(--blue-deep); }
 
 /* ---------- 혜택 ---------- */
 .found { display: flex; flex-direction: column; gap: 12px; }
@@ -110,16 +110,80 @@ svg { display: block; flex: none; }
   .answer:hover { background: #d6e2ff; }
   .answer.skip:hover { background: #e4e8ef; }
   .pill:hover, .who select:hover { background: #e9edf3; }
-  .tile:hover { box-shadow: inset 0 0 0 2px var(--blue); }
+  .tile:hover { box-shadow: inset 0 0 0 2px var(--blue), 0 12px 26px #2461ff29; }
+  .tile:hover .icon { translate: 0 -4px; }
+  .card:hover { box-shadow: 0 10px 28px #191f2814; }
+  .tile:hover .icon use, .card:hover .icon use { animation: draw .7s ease-out; }
+  .go:hover svg { translate: 5px 0; }
+  .send:not(:disabled):hover svg { translate: 0 -3px; }
+  .top button:hover svg { rotate: -60deg; }
   .more:hover { background: #d6dce6; }
   .go:hover { background: #e4e8ef; }
   .top button:hover { color: var(--blue); }
   .send:not(:disabled):hover { background: var(--blue-deep); }
 }
-button { transition: background-color .15s, box-shadow .15s, color .15s; }
+button, .go, .input-row, .who select { transition: background-color .15s, box-shadow .15s, color .15s, filter .15s; }
 .busy .answer, .busy .pill, .busy .more, .busy .tile { opacity: .55; }
 .busy .results { opacity: .5; }
 .results { transition: opacity .15s; }
+
+/* ---------- 움직임 ----------
+   .fresh 는 방금 나온 것에만 잠깐 붙는다(chat.js의 reveal). --t: 앞의 말이 끝나는 때, --n: 몇 번째인지.
+   자리는 처음부터 잡아 둬 글이 밀리지 않는다. 아직 안 보이는 버튼과 링크는 눌리지 않는다(pointer-events).
+   누르는 것 자체는 옮기거나 줄이지 않는다. 손가락과 마우스 밑에서 빠져나가 눌리지 않는다. 끝없이 도는 것은 기다릴 때뿐이다 */
+@keyframes rise { from { opacity: 0; transform: translateY(14px); pointer-events: none; } }
+@keyframes pop { from { opacity: 0; transform: scale(.7); pointer-events: none; } }
+@keyframes send { from { opacity: 0; transform: translateY(26px) scale(.86); } }
+@keyframes wipe { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+@keyframes mark { from { background-size: 0 38%; } }
+@keyframes draw { from { stroke-dasharray: 1; stroke-dashoffset: 1; } to { stroke-dasharray: 1; stroke-dashoffset: 0; } }
+@keyframes redraw { from { stroke-dasharray: 1; stroke-dashoffset: 1; } 9%, to { stroke-dasharray: 1; stroke-dashoffset: 0; } }
+
+/* 처음 화면 */
+.start h2, .start p { animation: rise .5s var(--ease) backwards; }
+.start p { animation-delay: 70ms; }
+.tile { animation: rise .5s var(--ease) backwards; animation-delay: calc(120ms + var(--n) * 60ms); }
+.tile .icon { animation: pop .5s var(--spring) backwards; animation-delay: calc(200ms + var(--n) * 60ms); }
+.tile .icon svg { animation: redraw 9s ease-in-out 3 backwards; animation-delay: calc(260ms + var(--n) * 130ms); }
+
+/* 대화: 내 말은 입력 칸에서 올라오고, 답은 말 → 질문 → 버튼 → 혜택의 차례로 나온다 */
+.user.fresh .bubble { animation: send .38s var(--spring) backwards; transform-origin: 100% 100%; }
+::highlight(unsaid) { color: transparent; }      /* 아직 나오지 않은 글자 */
+.fresh .notice { animation: rise .4s var(--ease) backwards; animation-delay: var(--t); }
+.fresh .askbox { animation: rise .45s var(--ease) backwards; animation-delay: calc(var(--t) + 200ms); }
+.fresh .answer { animation: pop .3s var(--spring) backwards; animation-delay: calc(var(--t) + 350ms + min(var(--n, 0), 8) * 50ms); }
+.pill.new { animation: pop .35s var(--spring) backwards; }
+
+/* 기다릴 때: 돋보기가 카드를 훑고, 지나는 카드가 들린다 */
+.typing { animation: rise .3s var(--ease) backwards; }
+.scan svg { animation: look 2.4s ease-in-out infinite; }
+.scan i { animation: lift-side 2.4s ease-in-out infinite; }
+.scan i:nth-child(2) { animation-name: lift-middle; }
+.scan i:nth-child(3) { animation-delay: -1.2s; }
+@keyframes look { 0%, 100% { transform: none; } 50% { transform: translateX(72px); } }
+@keyframes lift-side { 0%, 100% { transform: translateY(-6px); } 25%, 75% { transform: none; } }
+@keyframes lift-middle { 0%, 50%, 100% { transform: none; } 25%, 75% { transform: translateY(-6px); } }
+.typing span { color: transparent; background: linear-gradient(90deg, var(--sub) 35%, var(--blue) 50%, var(--sub) 65%) 0 0 / 300% 100%; background-clip: text; -webkit-background-clip: text; animation: sweep 1.8s linear infinite; }
+@keyframes sweep { from { background-position: 100% 0; } to { background-position: 0 0; } }
+.busy .send svg { animation: fly 1s var(--ease) infinite; }
+@keyframes fly { 0% { transform: translateY(26px); opacity: 0; } 35%, 60% { transform: none; opacity: 1; } 100% { transform: translateY(-26px); opacity: 0; } }
+.send { overflow: hidden; }
+
+/* 혜택 카드: 한 장씩 올라오고, 아이콘이 그려지고, 금액이 펼쳐진다 */
+.found.fresh :is(h2, .hint, .more) { animation: rise .4s var(--ease) backwards; animation-delay: calc(var(--t) + var(--n) * 380ms); }
+.found h2 em { background: linear-gradient(#c9d8ff 0 0) 0 88% / 100% 38% no-repeat; }
+.found.fresh h2 em { animation: mark .5s var(--ease) backwards; animation-delay: calc(var(--t) + 250ms); }
+.fresh .card, .card.fresh { animation: rise .5s var(--ease) backwards; animation-delay: calc(var(--t) + 150ms + var(--n) * 380ms); }
+.fresh .icon { animation: pop .4s var(--spring) backwards; animation-delay: calc(var(--t) + 250ms + var(--n) * 380ms); }
+.fresh .icon svg, .fresh .fit svg { animation: draw .6s ease-out backwards; animation-delay: calc(var(--t) + 330ms + var(--n) * 380ms); }
+.fresh .amount { animation: wipe .5s var(--ease) backwards; animation-delay: calc(var(--t) + 330ms + var(--n) * 380ms); }
+
+/* 누를 때 */
+button:not(:disabled):active, .go:active { filter: brightness(.93); }
+.tile:active > *, .send:active svg, .pill:active svg { scale: .88; }
+.top button svg, .go svg, .send svg, .pill svg, .tile > * { transition: rotate .4s var(--ease), translate .2s var(--ease), scale .15s var(--ease); }
+.top button:active svg { rotate: -300deg; }
+.card { transition: box-shadow .25s; }
 
 /* ---------- 넓은 화면 ---------- */
 /* 화면 크기를 em으로 가른다. 글자를 크게 해 둔 사람에게는 좁은 화면의 배치가 맞는다 */
@@ -134,7 +198,7 @@ button { transition: background-color .15s, box-shadow .15s, color .15s; }
   .foot { grid-area: 6 / 1 / 7 / 2; padding: 12px 24px 16px; text-align: left; }
   .askbox { padding: 0; border-radius: 0; }
   .bar { grid-area: 1 / 2 / 2 / 3; padding: 12px 0 0; align-content: start; }
-  .results, .start { grid-area: 2 / 2 / -1 / 3; display: block; min-height: 0; overflow-y: auto; padding: 22px 8px 8px 0; }
+  .results, .start { grid-area: 2 / 2 / -1 / 3; display: block; min-height: 0; overflow-y: auto; padding: 22px 12px 18px 0; }
   .results:empty { display: none; }
   .messages .found { display: none; }      /* 지난 결과는 좁은 화면에서만 대화 안에 남긴다 */
 
@@ -206,5 +270,5 @@ button { transition: background-color .15s, box-shadow .15s, color .15s; }
   .foot { display: block; }
 }
 @media (prefers-reduced-motion: reduce) {
-  * { animation: none !important; transition: none !important; }
+  *, ::before, ::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; translate: none !important; scale: none !important; rotate: none !important; }
 }

@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
-  {# 선 그림 모음. 화면 여러 곳에서 이름으로 꺼내 쓴다 #}
+  {# 선 그림 모음. 화면 여러 곳에서 이름으로 꺼내 쓴다. 선의 길이를 모두 1로 맞춰 두어 처음부터 끝까지 그려지게 할 수 있다 #}
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
     <defs>
       {% for name, path in {
@@ -26,9 +26,9 @@
         'shop': '<path d="M4 10v10h16V10M3 10l1.5-6h15L21 10a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0ZM10 20v-5h4v5"/>',
         'etc': '<path d="M12 3v18M5 8h14v13H5ZM3 8V5.5h18V8M12 5.5C10 2 6 2.5 7 5.5M12 5.5C14 2 18 2.5 17 5.5"/>',
         'check': '<path d="M20 6 9 17l-5-5"/>', 'question': '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.300c-.7.3-1 .8-1 1.700M12 16.800h.01"/>',
-        'x': '<path d="M18 6 6 18M6 6l12 12"/>', 'down': '<path d="m6 9 6 6 6-6"/>',
+        'find': '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>', 'x': '<path d="M18 6 6 18M6 6l12 12"/>', 'down': '<path d="m6 9 6 6 6-6"/>',
         'right': '<path d="m9 18 6-6-6-6"/>', 'up': '<path d="M12 19V5M5 12l7-7 7 7"/>', 'redo': '<path d="M3 12a9 9 0 1 0 3-6.700L3 8M3 3v5h5"/>'
-      }.items() %}<symbol id="i-{{ name }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{{ path|safe }}</symbol>{% endfor %}
+      }.items() %}<symbol id="i-{{ name }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{{ path|replace(' d=', ' pathLength="1" d=')|replace('<circle', '<circle pathLength="1"')|replace('<rect', '<rect pathLength="1"')|safe }}</symbol>{% endfor %}
     </defs>
   </svg>
   {% macro icon(name, size=20) %}<svg width="{{ size }}" height="{{ size }}" aria-hidden="true"><use href="#i-{{ name }}"></use></svg>{% endmacro %}
@@ -52,7 +52,7 @@
       <div class="tiles">
         {% for kind, text in [('home', '월세가 부담돼요'), ('work', '취업 준비 중이에요'), ('baby', '아기가 태어났어요'),
                               ('study', '등록금이 부담돼요'), ('health', '부모님 병원비가 걱정돼요'), ('shop', '가게 운영 자금이 필요해요')] %}
-        <button type="button" class="tile"><span class="icon {{ kind if kind != 'shop' else 'money' }}">{{ icon(kind, 26) }}</span><span class="say">{{ text }}</span></button>
+        <button type="button" class="tile" style="--n:{{ loop.index0 }}"><span class="icon {{ kind if kind != 'shop' else 'money' }}">{{ icon(kind, 26) }}</span><span class="say">{{ text }}</span></button>
         {% endfor %}
       </div>
     </section>
