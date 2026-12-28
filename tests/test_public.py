@@ -81,6 +81,11 @@ class PublicTests(unittest.TestCase):
         self.assertEqual(got["가"], {"questions": 2, "top": (2, 2), "shown": (2, 3), "helped": 2})
         self.assertEqual(got["나"], {"questions": 2, "top": (0, 1), "shown": (1, 2), "helped": 1})
 
+    def test_saved_votes_give_the_same_count(self):
+        """저장소에 남긴 판정만으로 점수를 다시 셀 수 있어야 한다"""
+        votes = [{"question": "1", "id": "a", "votes": ["맞음"] * 3}, {"question": "1", "id": "b", "votes": ["맞음", "안 맞음", "맞음"]}]
+        self.assertEqual(public_grade.from_saved(votes), {("1", "a"): [True] * 3, ("1", "b"): [True, False, True]})
+
     def test_older_versions_get_the_length_they_used(self):
         """자료를 1,000자까지 받게 된 것은 AI가 글을 미리 읽으면서부터다. 예전 버전에 긴 글을 주면 찾기 결과가 달라진다"""
         self.assertEqual(public_data.cut({"id": "a", "target": "가" * 900, "benefit": "나" * 200, "summary": "다" * 200}), {"id": "a", "target": "가" * 300, "benefit": "나" * 200, "summary": "다" * 200})
