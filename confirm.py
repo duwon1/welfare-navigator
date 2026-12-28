@@ -20,7 +20,7 @@ want: 이 사람이 원하는 것을 한 문장으로 쓴다.
 checks: 모든 후보를 하나씩 확인한다.
 - number: 후보의 번호
 - outcome: "이 사람이 신청하면 무엇을 받고, 무엇이 걸리나"를 한 문장으로 쓴다.
-- closed: 기한에 적힌 신청할 수 있는 때가 [오늘]보다 먼저 끝났으면 true. "(접수 끝남)"이 붙은 것도 true. 날짜가 아니어도 뜻으로 안다 ("2025년 3분기"는 2025년 9월 30일까지). 연도가 적혀 있지 않으면 짐작하지 않고 false. 해마다 또는 늘 받거나, 예산이 떨어질 때까지이거나, 기한이 자료에 없어도 false
+- closed: 기한에 적힌 신청할 수 있는 때가 [오늘]보다 먼저 끝났으면 true. "(접수 끝남)"이 붙은 것도 true. 날짜가 아니어도 뜻으로 안다 ("2025년 3분기"는 2025년 9월 30일까지). 끝나는 때가 적혀 있고 지났으면 예산이나 선착순 이야기가 함께 있어도 true. 연도가 적혀 있지 않으면 짐작하지 않고 false. 해마다 또는 늘 받거나, 끝나는 때 없이 예산이 떨어질 때까지라고만 적혔거나, 기한이 자료에 없어도 false. score에는 넣지 않는다
 - score:
   3 = 원한 바로 그것(같은 종류의 돈·물건·서비스)을 받는다
   2 = 일부이거나 같은 목적으로 받는다
@@ -30,7 +30,7 @@ checks: 모든 후보를 하나씩 확인한다.
 걸림 판단
 - 나이·사는 곳·대상이 사용자의 말이나 [아는 조건]과 다를 때만 0점.
 - 소득·재산, 서류, 선정 절차는 무시한다.
-- closed가 true이거나, 대상이 [오늘]보다 지난 해의 가입자·신청자로 정해진 사업은 2점 이하.
+- 대상이 [오늘]보다 지난 해의 가입자·신청자로 정해진 사업은 2점 이하.
 - 사용자 사정으로 보아 갖췄을 법한 자격(말한 직업, 아이의 치료 상황, 임신)은 걸림이 아니다.
 - 사정과 연결 없는 별도 자격(특정 진단, 특정 시설 이용자)이 꼭 필요하면 2점 이하.
 
@@ -99,7 +99,11 @@ def check(index, picks: list[Hit], pool: list[Hit], state: dict, message: str, t
         answer = {}
     given: dict[int, set] = {}
     rows = answer["checks"] if isinstance(answer.get("checks"), list) else []
-    closed |= {one["number"] for one in rows if isinstance(one, dict) and type(one.get("number")) is int and 1 <= one["number"] <= len(picks) and one.get("closed") is True}      # '상반기'처럼 날짜가 없는 기한은 AI만 안다
+    ended: dict[int, set] = {}
+    for one in rows:
+        if isinstance(one, dict) and type(one.get("number")) is int and 1 <= one["number"] <= len(picks):
+            ended.setdefault(one["number"], set()).add(one.get("closed") is True)
+    closed |= {n for n, said in ended.items() if said == {True}}      # '상반기'처럼 날짜가 없는 기한은 AI만 안다. 엇갈리게 답했으면 모르는 것이다
     for one in rows:
         if isinstance(one, dict) and type(one.get("number")) is int and type(one.get("score")) is int and 0 <= one["score"] <= SURE:
             given.setdefault(one["number"], set()).add(one["score"])

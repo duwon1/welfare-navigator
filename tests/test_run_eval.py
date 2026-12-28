@@ -90,6 +90,24 @@ class PartsTests(unittest.TestCase):
         self.assertIn("4개", said)
         self.assertIn("놓친 것 ['D1'], 끝나지 않았는데 끝났다고 한 것 ['D2']", said)
 
+    def test_unreadable_replies_are_wrong_even_when_nothing_was_expected(self):
+        """정답이 처음 상태와 같은 문제는, 읽지 못한 답도 맞은 것처럼 보인다"""
+        case = {"id": "E1", "message": "안녕하세요", "before": {}, "asked": None, "expected": {"target": "me", "region": None, "age": None, "status": {}, "income": None}}
+        with mock.patch.object(run_eval.llm, "read_json", side_effect=ValueError):
+            self.assertIn("맞음 0 / 1", self.run_parts("extraction", [case], {}))
+            words = {"id": "N1", "message": "안녕하세요", "asked": None, "shown": False, "known": {"topic": None, "status": {}}, "expected": {"age": None}}
+            self.assertIn("맞음 0 / 1", self.run_parts("words", [words], {}))
+            closed = [{"id": "D0", "benefit": "b0", "name": "혜택 0", "closed": False}]
+            self.assertIn("확인하지 못한 것 ['D0']", self.run_parts("closed", closed, {}))
+
+    def test_closed_exam_runs_on_the_version_before_the_change(self):
+        """고치기 전 버전은 코드가 날짜로 안 것만 끝난 것으로 표시한다"""
+        import confirm
+        old = mock.Mock(spec=["done", "best", "maybe"], done=True)
+        with mock.patch.object(confirm, "check", side_effect=lambda index, picks, pool, state, message, total, chat: (chat([]), old)[1]):
+            said = self.run_parts("closed", [{"id": "D0", "benefit": "b0", "name": "혜택 0", "closed": True}], {"checks": []})
+        self.assertIn("놓친 것 ['D0']", said)
+
     def test_extraction_treats_one_person_and_living_alone_as_the_same(self):
         case = {"id": "E1", "message": "혼자 살아요", "before": {}, "asked": None, "expected": {"target": "me", "region": None, "age": None, "status": {"single_household": True}, "income": None}}
         said = self.run_parts("extraction", [case], {"household": {"value": 1, "quote": "혼자"}})

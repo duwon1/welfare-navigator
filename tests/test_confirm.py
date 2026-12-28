@@ -117,6 +117,19 @@ class ConfirmTests(unittest.TestCase):
         self.assertEqual((got.best, got.maybe, got.closed), ([PICKS[1]], [PICKS[0]], {0}))
         self.assertIn("closed", self.options["schema"]["properties"]["checks"]["items"]["required"])
 
+    def test_two_different_answers_about_one_deadline_are_no_answer(self):
+        """점수처럼, 같은 번호에 끝났다와 아니다를 함께 적으면 모르는 것으로 둔다"""
+        rows = [{"number": 1, "closed": True, "score": 3}, {"number": 1, "closed": False, "score": 3}, {"number": 2, "closed": False, "score": 2}]
+        got = self.check_raw(json.dumps({"checks": rows}), picks=PICKS[:2], pool=PICKS[:2])
+        self.assertEqual((got.best, got.closed), ([PICKS[0]], set()))
+
+    def test_a_closed_benefit_is_moved_back_but_not_hidden(self):
+        """끝났는지는 점수에 넣지 않게 한다. 점수를 깎으면 잘못 끝났다고 한 혜택이 사라질 수 있다"""
+        self.assertNotIn("closed가 true이거나", confirm.PROMPT)
+        rows = [{"number": 1, "closed": True, "score": 3}, {"number": 2, "closed": False, "score": 2}]
+        got = self.check_raw(json.dumps({"checks": rows}), picks=PICKS[:2], pool=PICKS[:2])
+        self.assertEqual((got.best, got.maybe, got.dropped), ([], [PICKS[1], PICKS[0]], []))
+
     def test_what_the_code_knows_to_be_closed_stays_closed(self):
         """AI가 끝나지 않았다고 해도 자료의 마지막 날이 지났으면 끝난 것이다. 이상한 답은 끝나지 않은 것으로 본다"""
         index = gov.GovIndex([item(0, facts={"last_day": "2026-05-06"}), item(1)])

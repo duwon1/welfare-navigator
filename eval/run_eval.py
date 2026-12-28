@@ -111,7 +111,7 @@ def read_words(case: dict) -> dict:
     got = {"intent": "skip" if update.skip else update.intent, "life": state["life"] or "none", "age": state["age"], "remove": update.removed, "topic_null": state["topic"] == before["topic"],
            "region": ["모름", update.place] if update.place else [short[state["region"][0]], state["region"][1]] if state["region"] else None}
     wrong = {k: got[k] for k, v in case["expected"].items() if got[k] != v}
-    return {"id": case["id"], "right": not wrong, "wrong": wrong, "topic": state["topic"], "terms": state["terms"], "names": state["names"], "need": state["need"], "dropped": update.dropped}
+    return {"id": case["id"], "right": not wrong and update.intent != "unclear", "wrong": wrong, "topic": state["topic"], "terms": state["terms"], "names": state["names"], "need": state["need"], "dropped": update.dropped}
 
 
 def read_closed(cases: list[dict]) -> dict:
@@ -129,7 +129,10 @@ def read_closed(cases: list[dict]) -> dict:
     with mock.patch.object(confirm.cards, "today", return_value=CLOSED_ON):      # 정답을 적은 날. 다른 날 풀면 끝난 것이 달라진다
         got = confirm.check(chatbot._gov, picks, picks, state, "", len(picks), chat)
     said = {row.get("number"): row.get("closed") for row in llm.read_json(raw[-1][0]).get("checks", [])} if got.done else {}
-    return {"rows": [{"id": c["id"], "expected": c["closed"], "said": said.get(n), "shown": hit.idx in got.closed} for n, (c, hit) in enumerate(zip(cases, picks), 1)]}
+    closed = getattr(got, "closed", None)      # 고치기 전 버전은 코드가 날짜로 안 것만 끝난 것으로 표시한다
+    if closed is None:
+        closed = {h.idx for h in picks if confirm.cards.is_closed(chatbot._gov.items[h.idx], CLOSED_ON)}
+    return {"rows": [{"id": c["id"], "expected": c["closed"], "said": said.get(n), "shown": hit.idx in closed, "read": bool(got.done)} for n, (c, hit) in enumerate(zip(cases, picks), 1)]}
 
 
 def solve_parts(names: list[str]) -> None:
@@ -141,13 +144,13 @@ def solve_parts(names: list[str]) -> None:
             cases = [c for c in cases if c["benefit"] in here]
             rows = [r for group in as_far_as_possible(read_closed, [cases[n:n + 4] for n in range(0, len(cases), 4)]) for r in group["rows"]]
             alarms, missed = ([r["id"] for r in rows if r["shown"] is not r["expected"] and r["shown"] is wrong] for wrong in (True, False))
-            print(f"[기한] {len(rows)}개. 끝난 것 {sum(r['expected'] for r in rows)}개 중 놓친 것 {missed}, 끝나지 않았는데 끝났다고 한 것 {alarms}", models)
+            print(f"[기한] {len(rows)}개. 끝난 것 {sum(r['expected'] for r in rows)}개 중 놓친 것 {missed}, 끝나지 않았는데 끝났다고 한 것 {alarms}, 확인하지 못한 것 {[r['id'] for r in rows if not r['read']]}", models)
         else:
             rows = as_far_as_possible({"extraction": read_message, "words": read_words}.get(name, read_income), cases)
             if name == "extraction":
                 answers = {c["id"]: c for c in cases}
                 for r in rows:
-                    r["right"] = r["got"] == {k: answers[r["id"]]["expected"][k] for k in FIELDS}
+                    r["right"] = r["intent"] != "unclear" and r["got"] == {k: answers[r["id"]]["expected"][k] for k in FIELDS}
             print(f"[{name}] 맞음 {sum(r['right'] for r in rows)} / {len(rows)}, 틀린 것 {[r['id'] for r in rows if not r['right']]}", models)
         results[name] = rows
         save(results)
