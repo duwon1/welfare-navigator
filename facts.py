@@ -40,14 +40,15 @@ def _won(won: int) -> str:
     return " ".join(filter(None, [f"{eok}억" if eok else "", f"{man:,}만" if man else ""])) + "원"
 
 
-def _day(value, quote: str) -> str:
-    """실제 있는 날이고, 그 해와 달이 옮겨 적은 글에 있을 때만 받는다."""
+def day(value, quote: str) -> str:
+    """실제 있는 날이고, 그 해가 글에 있고, 적힌 숫자와 어긋나지 않을 때만 받는다.
+    '2026년 상반기'처럼 해 말고 다른 숫자가 없으면 달은 AI가 옮긴 것을 믿는다. '2025-07-14 ~ 예산소진'을 12월 31일이라고 한 것은 짐작이다."""
     try:
-        day = date.fromisoformat(value)
+        last = date.fromisoformat(value)
     except (TypeError, ValueError):
         return ""
-    numbers = {int(n) for n in re.findall(r"\d+", quote)}
-    return day.isoformat() if f"{day:%Y%m%d}" in _squash(quote) or ({day.year, day.year % 100} & numbers and day.month in numbers) else ""
+    numbers, year = {int(n) for n in re.findall(r"\d+", quote)}, {last.year, last.year % 100}
+    return last.isoformat() if f"{last:%Y%m%d}" in _squash(quote) or (year & numbers and (last.month in numbers or not numbers - year)) else ""
 
 
 def _pick(table, value):
@@ -57,7 +58,7 @@ def _pick(table, value):
 
 def check(item: dict, record, cities: set[tuple[str, str]]) -> dict:
     record = record if isinstance(record, dict) else {}
-    text = _squash(source(item)) if record else ""
+    text = _squash(f"{source(item)}\n기한: {item['deadline']}") if record else ""      # AI에게는 기한 앞에 이름표를 붙여 보여 준다 (reader.py). 그것까지 옮겨 적기도 한다
     part = lambda name: value if isinstance(value := record.get(name), dict) else {}
     rows = lambda name: value if isinstance(value := record.get(name), list) else []
     written = lambda given, name="quote": len(quote := _squash(given.get(name))) >= MIN_QUOTE and quote in text
@@ -82,7 +83,7 @@ def check(item: dict, record, cities: set[tuple[str, str]]) -> dict:
     known = area.get("only") is True and sido and isinstance(sigungu, str) and (not sigungu or (sido, sigungu) in cities) and written(area)
     say = [w.strip() for w in rows("say") if isinstance(w, str) and 0 < len(w.strip()) <= MAX_WORDS]
     return {"amount": amount,
-            "last_day": _day(period.get("last_day"), period["quote"]) if written(period) and not written(period, "again") else "",      # 다시 받는다고 적혀 있으면 끝나지 않는다
+            "last_day": day(period.get("last_day"), period["quote"]) if written(period) and not written(period, "again") else "",      # 다시 받는다고 적혀 있으면 끝나지 않는다
             "stopped": period.get("stopped") is True and written(period),
             "income": limit,
             "area": [sido, sigungu] if known else None,

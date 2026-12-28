@@ -86,9 +86,10 @@ class PartsTests(unittest.TestCase):
 
     def test_closed_exam_counts_misses_and_false_alarms_apart(self):
         cases = [{"id": f"D{n}", "benefit": f"b{n}", "name": f"혜택 {n}", "closed": closed} for n, closed in enumerate((True, True, False, False))] + [{"id": "D9", "benefit": "없어진 혜택", "name": "", "closed": True}]
-        said = self.run_parts("closed", cases, {"checks": [{"number": n, "closed": closed, "score": 2} for n, closed in enumerate((True, False, True, False), 1)]})
+        said = self.run_parts("closed", cases, {"checks": [{"number": n, "last_day": day, "score": 2} for n, day in enumerate(("2026-06-30", "", "2026-06-30", ""), 1)]})
         self.assertIn("4개", said)
         self.assertIn("놓친 것 ['D1'], 끝나지 않았는데 끝났다고 한 것 ['D2']", said)
+        self.assertEqual([r["said"] for r in self.saved["closed"]], ["2026-06-30", "", "2026-06-30", ""])      # 틀린 까닭을 볼 수 있게 AI가 옮긴 날도 남긴다
 
     def test_unreadable_replies_are_wrong_even_when_nothing_was_expected(self):
         """정답이 처음 상태와 같은 문제는, 읽지 못한 답도 맞은 것처럼 보인다"""

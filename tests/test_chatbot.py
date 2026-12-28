@@ -108,10 +108,11 @@ class TurnTests(TurnBase):
         self.assertEqual((r["mode"], r["answer"], r["hits"], r["relax"]), ("unavailable", chatbot.TRY_LATER, [], []))
 
     def test_card_says_closed_when_ai_read_that_the_deadline_passed(self):
-        """'2026년 상반기'처럼 날짜가 없는 기한은 확인하는 AI가 읽는다. 맨 위에 두지 않고, 카드에도 끝났을 수 있다고 적는다"""
-        checks = [{"number": 1, "outcome": "", "closed": True, "score": 3}, {"number": 2, "outcome": "", "closed": False, "score": 3}]
+        """미리 읽지 못한 혜택은 확인하는 AI가 마지막 날을 옮긴다. 맨 위에 두지 않고, 카드에도 끝났을 수 있다고 적는다"""
+        checks = [{"number": 1, "outcome": "", "last_day": "2025-06-30", "score": 3}, {"number": 2, "outcome": "", "last_day": "", "score": 3}]
         pick, _ = picked(1, 2)
-        r = self.turn({"message": "월세가 부담돼요"}, self.MONTHLY, pick, (json.dumps({"want": "", "checks": checks, "care": ""}, ensure_ascii=False), 30, "m"))
+        with mock.patch.dict(chatbot._gov.items[0], deadline="2025년 상반기"):
+            r = self.turn({"message": "월세가 부담돼요"}, self.MONTHLY, pick, (json.dumps({"want": "", "checks": checks, "care": ""}, ensure_ascii=False), 30, "m"))
         self.assertEqual([(h["name"], h["closed"]) for h in r["hits"] + r["maybe"]], [("월세 지원 청년 1", False), ("월세 지원 청년 0", True)])
         self.assertIn("월세 지원 청년 1", r["answer"])
 

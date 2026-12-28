@@ -49,7 +49,7 @@ def is_closed(item: dict, on: date) -> bool:
 
 
 def make(item: dict, judged: dict[str, str], on: date | None = None, closed: bool = False) -> dict:
-    """closed: 확인하는 AI가 기한을 읽고 끝났다고 했는가. 날짜로 알 수 있는 것은 여기서 본다."""
+    """closed: 확인할 때(confirm.py) 옮긴 마지막 날이 지났는가. 미리 읽어 둔 것은 여기서 본다."""
     labels = lambda result: [conditions.FIELD_LABELS[k] for k, v in judged.items() if v == result]
     first_category = (item.get("category") or "").split("||")[0]
     return {"id": item["id"], "name": item["name"], "link": item["link"], "org": item["org"],

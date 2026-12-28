@@ -55,6 +55,23 @@ class FactTests(unittest.TestCase):
         for deadline, day in (("’26년 3월 16일까지", "2026-03-16"), ("20260301~20260316", "2026-03-16")):
             self.assertEqual(facts.check({**ITEM, "deadline": deadline}, {"period": {"quote": deadline, "last_day": day, "again": "", "stopped": False}}, CITIES)["last_day"], day)
         self.assertTrue(period(stopped=True)["stopped"])
+
+    def test_a_day_that_no_written_number_contradicts_is_kept(self):
+        """'2026년 상반기'에는 달이 숫자로 없다. AI가 6월 30일이라고 옮긴 것을 버리면 끝난 혜택이 끝나지 않은 것처럼 보인다"""
+        for text, value, expected in (("2026년 상반기", "2026-06-30", True), ("2025. 상반기", "2025-06-30", True), ("2024년", "2024-12-31", True), ("'26년 접수 마감", "2026-12-31", True),
+                                      ("2025-07-14 ~ 예산소진 시까지", "2025-12-31", False), ("2026년 1월부터 예산 소진 시까지", "2026-12-31", False),      # 시작하는 달만 있고 끝은 AI가 짐작한 것이다
+                                      ("상반기", "2026-06-30", False), ("전년도 하반기", "2025-12-31", False), ("2025년 상반기", "2026-06-30", False)):
+            with self.subTest(text=text):
+                self.assertEqual(facts.day(value, text), value if expected else "")
+
+    def test_a_quote_may_carry_the_label_we_showed(self):
+        """AI에게는 '기한: '을 앞에 붙여 보여 준다. 그것까지 옮겼다고 맞는 날짜를 버리지 않는다"""
+        period = lambda quote: check(period={"quote": quote, "last_day": "2026-03-16", "again": "", "stopped": False})["last_day"]
+        self.assertEqual(period("기한: 2026. 3. 3. ~ 3. 16."), "2026-03-16")
+        self.assertEqual(period("마감: 2026. 3. 3. ~ 3. 16."), "")
+
+    def test_stopped_needs_words_in_the_text(self):
+        period = lambda **v: check(period={"quote": "2026. 3. 3. ~ 3. 16.", "last_day": "2026-03-16", "again": "", "stopped": False, **v})
         self.assertFalse(period(stopped=True, quote="3")["stopped"])      # 한 글자는 근거가 되지 않는다
         self.assertFalse(period(stopped=True, quote="신규 신청 불가")["stopped"])
         self.assertFalse(period(stopped="true")["stopped"])

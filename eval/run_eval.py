@@ -128,7 +128,7 @@ def read_closed(cases: list[dict]) -> dict:
     state = conditions.clean_state({"topic": cases[0]["name"], "need": f"{cases[0]['name']} 같은 지원을 찾는다"})
     with mock.patch.object(confirm.cards, "today", return_value=CLOSED_ON):      # 정답을 적은 날. 다른 날 풀면 끝난 것이 달라진다
         got = confirm.check(chatbot._gov, picks, picks, state, "", len(picks), chat)
-    said = {row.get("number"): row.get("closed") for row in llm.read_json(raw[-1][0]).get("checks", [])} if got.done else {}
+    said = {row.get("number"): row.get("last_day") for row in llm.read_json(raw[-1][0]).get("checks", [])} if got.done else {}
     closed = getattr(got, "closed", None)      # 고치기 전 버전은 코드가 날짜로 안 것만 끝난 것으로 표시한다
     if closed is None:
         closed = {h.idx for h in picks if confirm.cards.is_closed(chatbot._gov.items[h.idx], CLOSED_ON)}
