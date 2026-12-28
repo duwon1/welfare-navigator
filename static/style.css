@@ -133,7 +133,6 @@ button, .go, .input-row, .who select { transition: background-color .15s, box-sh
 @keyframes rise { from { opacity: 0; transform: translateY(14px); } }
 @keyframes pop { from { opacity: 0; transform: scale(.7); } }
 @keyframes send { from { opacity: 0; transform: translateY(26px) scale(.86); } }
-@keyframes word { from { opacity: 0; color: var(--blue); } 60% { color: var(--blue); } }
 @keyframes wipe { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
 @keyframes mark { from { background-size: 0 38%; } }
 @keyframes draw { from { stroke-dasharray: 1; stroke-dashoffset: 1; } to { stroke-dasharray: 1; stroke-dashoffset: 0; } }
@@ -148,9 +147,10 @@ button, .go, .input-row, .who select { transition: background-color .15s, box-sh
 
 /* 대화: 내 말은 입력 칸에서 올라오고, 답은 말 → 질문 → 버튼 → 혜택의 차례로 나온다 */
 .user.fresh .bubble { animation: send .38s var(--spring) backwards; transform-origin: 100% 100%; }
-.fresh .word { animation: word .4s ease-out backwards; animation-delay: calc(var(--n) * var(--step)); }
-.fresh .notice, .fresh .askbox { animation: rise .4s var(--ease) backwards; animation-delay: var(--t); }
-.fresh .answer { animation: pop .3s var(--spring) backwards; animation-delay: calc(var(--t) + 100ms + min(var(--n, 0), 8) * 35ms); }
+::highlight(unsaid) { color: transparent; }      /* 아직 나오지 않은 글자 */
+.fresh .notice { animation: rise .4s var(--ease) backwards; animation-delay: var(--t); }
+.fresh .askbox { animation: rise .45s var(--ease) backwards; animation-delay: calc(var(--t) + 200ms); }
+.fresh .answer { animation: pop .3s var(--spring) backwards; animation-delay: calc(var(--t) + 350ms + min(var(--n, 0), 8) * 50ms); }
 .pill.new { animation: pop .35s var(--spring) backwards; }
 
 /* 기다릴 때: 돋보기가 카드를 훑고, 지나는 카드가 들린다 */
@@ -169,13 +169,13 @@ button, .go, .input-row, .who select { transition: background-color .15s, box-sh
 .send { overflow: hidden; }
 
 /* 혜택 카드: 한 장씩 올라오고, 아이콘이 그려지고, 금액이 펼쳐진다 */
-.found.fresh :is(h2, .hint, .more) { animation: rise .4s var(--ease) backwards; animation-delay: var(--t); }
+.found.fresh :is(h2, .hint, .more) { animation: rise .4s var(--ease) backwards; animation-delay: calc(var(--t) + var(--n) * 380ms); }
 .found h2 em { background: linear-gradient(#c9d8ff 0 0) 0 88% / 100% 38% no-repeat; }
 .found.fresh h2 em { animation: mark .5s var(--ease) backwards; animation-delay: calc(var(--t) + 250ms); }
-.fresh .card, .card.fresh { animation: rise .42s var(--ease) backwards; animation-delay: calc(var(--t) + var(--n) * 90ms); }
-.fresh .icon { animation: pop .4s var(--spring) backwards; animation-delay: calc(var(--t) + 80ms + var(--n) * 90ms); }
-.fresh .icon svg, .fresh .fit svg { animation: draw .5s ease-out backwards; animation-delay: calc(var(--t) + 130ms + var(--n) * 90ms); }
-.fresh .amount { animation: wipe .5s var(--ease) backwards; animation-delay: calc(var(--t) + 130ms + var(--n) * 90ms); }
+.fresh .card, .card.fresh { animation: rise .5s var(--ease) backwards; animation-delay: calc(var(--t) + 150ms + var(--n) * 380ms); }
+.fresh .icon { animation: pop .4s var(--spring) backwards; animation-delay: calc(var(--t) + 250ms + var(--n) * 380ms); }
+.fresh .icon svg, .fresh .fit svg { animation: draw .6s ease-out backwards; animation-delay: calc(var(--t) + 330ms + var(--n) * 380ms); }
+.fresh .amount { animation: wipe .5s var(--ease) backwards; animation-delay: calc(var(--t) + 330ms + var(--n) * 380ms); }
 
 /* 누를 때 */
 button:not(:disabled):active, .go:active { scale: .95; }

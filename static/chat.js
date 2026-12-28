@@ -31,10 +31,9 @@ function icon(name, size = 20) {
   return svg;
 }
 
-/* ---------- 움직임: 모양은 style.css, 순서는 여기 ---------- */
-const TALK = 450, REVEAL = 1600;      // ms. 말이 다 나오는 데 걸리는 가장 긴 시간, 답 하나의 움직임이 모두 끝나는 시간
-const wordsIn = text => text.split(/(\s+)/).filter(Boolean);
-const talkTime = text => Math.min(TALK, 45 * wordsIn(text).filter(w => w.trim()).length);
+/* ---------- 움직임: 모양은 style.css, 순서와 때는 여기 ---------- */
+const LETTER = 32, TALK = 2200, REVEAL = 2400;      // ms. 한 글자가 나오는 시간, 긴 말이 다 나오는 데 걸리는 가장 긴 시간, 말이 끝난 뒤 나머지가 모두 나오는 시간
+const talkTime = text => Math.min(TALK, LETTER * text.length);
 const inTurn = nodes => [...nodes].forEach((n, i) => n.style.setProperty('--n', i));      // 차례로 나타날 순서
 /* 새로 나온 것만 움직인다. 화면 크기가 바뀌어 자리를 옮길 때 다시 움직이지 않게 표시를 곧 지운다 */
 function reveal(node, wait = 0) {
@@ -43,14 +42,28 @@ function reveal(node, wait = 0) {
   setTimeout(() => node.classList.remove('fresh'), wait + REVEAL);
   return node;
 }
-/* 한 단어씩 나타나는 말. 자리는 처음부터 모두 차지해서 화면이 밀리지 않는다 */
-function speech(text) {
-  const bubble = el('div', 'bubble'), parts = wordsIn(text).map(w => w.trim() ? el('span', 'word', w) : w), words = parts.filter(p => p instanceof Element);
-  bubble.append(...parts);
-  bubble.style.setProperty('--step', `${talkTime(text) / words.length}ms`);
-  inTurn(words);
-  return bubble;
+/* 한 글자씩 나오는 말. 글은 처음부터 다 넣고 아직 안 나온 글자만 투명하게 칠한다. 그래서 화면이 밀리지 않고, 화면 읽기 프로그램은 온전한 문장을 읽는다.
+   이렇게 칠하지 못하는 옛 브라우저와 "움직임 줄이기"를 켠 기기에서는 한 번에 보인다 */
+const unsaid = window.Highlight && CSS.highlights ? new Highlight() : null;
+if (unsaid) CSS.highlights.set('unsaid', unsaid);
+function speak(text, time) {
+  if (!unsaid || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const rest = new Range(), start = performance.now();
+  rest.selectNodeContents(text);
+  unsaid.add(rest);
+  requestAnimationFrame(function next(now) {
+    const said = Math.floor(text.length * Math.max(0, now - start) / time);
+    if (said >= text.length || !unsaid.has(rest)) { unsaid.delete(rest); return; }
+    rest.setStart(text, said);
+    requestAnimationFrame(next);
+  });
 }
+/* 기다리지 않고 누르거나 움직이면 남은 것을 바로 다 보여 준다 */
+function hurry() {
+  unsaid?.clear();
+  document.querySelectorAll('.fresh').forEach(n => n.classList.remove('fresh'));
+}
+['pointerdown', 'wheel', 'keydown'].forEach(type => addEventListener(type, hurry, { passive: true }));
 const merge = (base, change) => ({ ...base, ...change, status: { ...base.status, ...(change.status || {}) } });
 function without(base, field) {
   const next = { ...base, status: { ...base.status }, skipped: [...base.skipped, CONFIG.fields[field] || field], asked: 0 };      // 지운 조건은 다시 묻지 않는다
@@ -159,7 +172,7 @@ function place() {
   $('examples').hidden = started && !(wide.matches && !current);
   document.body.classList.toggle('started', started);
 }
-wide.addEventListener('change', place);
+wide.addEventListener('change', () => { hurry(); place(); });
 function showResult(node, home) {
   if (current) current.home.append(current.node);
   current = { node, home };
@@ -187,7 +200,8 @@ function makeResult(data) {
   if (data.hits.length) found.append(...(data.loose ? [] : [el('h2', 'part', '가장 맞는 혜택')]), cardList(data.hits));
   if (data.maybe.length) found.append(el('h2', 'part', '함께 살펴볼 혜택'), el('p', 'hint', '꼭 맞는지는 확실하지 않아요. 자세한 내용을 확인해 보세요.'), cardList(data.maybe));
   if (data.total > picksOf(data).length + data.dropped.length) addRelated(found, data);
-  inTurn(found.querySelectorAll('.card'));
+  let n = 0;                                              // 제목과 '더 보기'는 바로 뒤에 올 카드와 함께 나온다
+  found.querySelectorAll('h2, .hint, .card, .more').forEach(e => e.style.setProperty('--n', e.matches('.card') ? n++ : n));
   return found;
 }
 /* AI가 고르지 않은 혜택. 고른 것이 있으면 버튼을 눌러야 보이고, 하나도 없으면 처음부터 보인다 */
@@ -221,8 +235,10 @@ function addRelated(found, data) {
 /* ---------- 대화 ---------- */
 function addMessage(role, text) {
   const wrap = el('div', `msg ${role}`);
-  if (text) wrap.append(role === 'bot' ? speech(text) : el('div', 'bubble', text));
-  messagesEl.append(reveal(wrap, role === 'bot' ? talkTime(text) : 0));
+  const bubble = el('div', 'bubble', text), time = role === 'bot' ? talkTime(text) : 0;
+  if (text) wrap.append(bubble);
+  messagesEl.append(reveal(wrap, time));
+  if (time) speak(bubble.firstChild, time);
   return wrap;
 }
 const toBottom = () => messagesEl.lastElementChild?.scrollIntoView({ block: 'end' });      // 휴대폰을 눕히면 대화 칸이 아니라 화면 전체가 움직인다
@@ -253,7 +269,7 @@ function showAnswer(data, changed) {
     data.relax.forEach(r => box.append(button('answer', `${r.label} 조건 지우기 (${r.count}개)`, () => ask({ state: without(state, r.field) }, `${r.label} 조건 지우기`))));
     wrap.append(box);
   }
-  if (picksOf(data).length || data.others.length) showResult(reveal(makeResult(data), talkTime(text) + 100), wrap);      // 말, 질문, 혜택의 차례로
+  if (picksOf(data).length || data.others.length) showResult(reveal(makeResult(data), talkTime(text) + (q ? 500 : 200)), wrap);      // 말, 질문, 혜택의 차례로
   else if (changed && current && !data.keep) { current.home.append(current.node); current = null; resultsEl.replaceChildren(); place(); }      // 지난 조건의 결과를 남기지 않는다
   return wrap;
 }
