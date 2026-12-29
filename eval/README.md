@@ -24,6 +24,7 @@
 | `read_samples.json` | 혜택 글 읽기를 재는 처음 보는 혜택 490개(금액 150, 기간·소득·지역 80씩, 같은 혜택 짝 100). 첫 시험에서 지역과 같은 혜택은 합격했고, 금액·기간·소득은 틀린 것을 보고 지시문을 고쳤으므로 이제 연습용. 고친 뒤의 점수는 [평가 기록 5절](../docs/process/evaluation.md)에 있다 | `read_exam.py`가 지시문을 만들 때 본 혜택을 빼고 무작위로 뽑았다. 정답은 결과를 보지 않은 AI가 원문만 읽고 적는다 |
 | `read_samples2.json` | 금액·기간·소득을 다시 재는 새 혜택 310개. 앞의 490개와 겹치지 않는다. 아직 채점하지 않았다 | 같은 방법 |
 | `results/public.json`, `results/public-votes.json` | 마지막 시험의 결과 원본과, 보여 준 혜택 319개에 대한 채점자 셋의 판정과 이유. `python eval/public_grade.py score eval/results/public-votes.json eval/results/public.json`으로 다시 센다 | |
+| `results/public-2.json` | 끝난 혜택과 가족 수를 고치기 전(`before`, `8cb20f6`)과 뒤(`after`)가 `public.json`의 51번째부터 푼 결과 원본. 둘 다 푼 65개만 센다 | |
 | `results/direct.json` | `scenarios3.json`과 `extraction.json`을 푼 결과 원본. `python eval/score.py eval/results/direct.json`으로 채점한다 | |
 | `results/direct-practice.json` | 고친 뒤 `scenarios2.json`으로 연습한 결과 | |
 | `results/direct-votes.json` | 위 두 결과에 나온 혜택의 판정 기록 | |
