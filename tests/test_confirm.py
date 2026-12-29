@@ -105,9 +105,56 @@ class ConfirmTests(unittest.TestCase):
         with mock.patch.object(confirm.cards, "today", return_value=datetime.date(2026, 12, 23)):
             got = self.check([3, 3], index=index, picks=PICKS[:2], pool=PICKS[:2])
             self.assertEqual((got.best, got.maybe), ([PICKS[1]], [PICKS[0]]))
-            self.assertIn("(접수 끝남)", self.sent)
+            self.assertNotIn("접수 끝남", self.sent)      # 순서는 코드가 정한다. AI가 알면 점수를 깎아 혜택이 사라질 수 있다
             got = self.check([1, 2], index=index, picks=PICKS[:2], pool=PICKS[:2])
             self.assertEqual(got.dropped, [PICKS[0]])      # 접수가 끝났다고 점수가 오르지는 않는다
+
+    def ended(self, deadline, *days, today=datetime.date(2026, 12, 23), facts=None):
+        """첫 후보의 기한 줄이 deadline이고 AI가 마지막 날을 days로 옮겼을 때. 둘째 후보는 늘 끝나지 않았다"""
+        index = gov.GovIndex([item(0, deadline=deadline, facts=facts), item(1)])
+        rows = [{"number": 1, "outcome": "", "last_day": day, "score": 3} for day in days] + [{"number": 2, "outcome": "", "last_day": "", "score": 2}]
+        with mock.patch.object(confirm.cards, "today", return_value=today):
+            return self.check_raw(json.dumps({"want": "", "checks": rows, "care": ""}, ensure_ascii=False), index=index, picks=PICKS[:2], pool=PICKS[:2])
+
+    def test_ai_copies_the_last_day_and_code_compares_it_with_today(self):
+        """'상반기'가 언제 끝나는지는 뜻을 읽어야 알지만, 그날이 지났는지는 셈이다. 비교까지 AI에게 맡기니 26개 중 7개를 놓쳤다"""
+        got = self.ended("2026년 상반기", "2026-06-30")
+        self.assertEqual((got.best, got.maybe, got.dropped, got.closed), ([], [PICKS[1], PICKS[0]], [], {0}))      # 뒤로 보내지만 숨기지는 않는다
+        for today, closed in ((datetime.date(2026, 6, 30), set()), (datetime.date(2026, 7, 1), {0})):
+            self.assertEqual(self.ended("2026년 상반기", "2026-06-30", today=today).closed, closed)
+        self.assertIn("last_day", self.options["schema"]["properties"]["checks"]["items"]["required"])
+
+    def test_a_guessed_or_strange_last_day_is_ignored(self):
+        for deadline, day in (("전년도 7~8월", "2025-08-31"), ("2025-07-14 ~ 예산소진 시까지", "2025-12-31"), ("상시", "2025-12-31"), ("2026년 상반기", ""), ("2026년 상반기", None), ("2026년 상반기", True), ("2026년 상반기", "상반기"), ("2026년 상반기", ["2026-06-30"])):
+            with self.subTest(deadline=deadline, day=day):
+                got = self.ended(deadline, day)
+                self.assertEqual((got.best, got.closed), ([PICKS[0]], set()))
+
+    def test_each_last_day_is_checked_against_its_own_deadline(self):
+        """고른 차례와 자료의 차례가 다를 때, 번호가 가리키는 혜택의 기한과 견주고 그 혜택만 뒤로 보낸다"""
+        index = gov.GovIndex([item(0, deadline="상시"), item(1, deadline="2024년"), item(2, deadline="2026년 상반기")])
+        picks = [PICKS[2], PICKS[0], PICKS[1]]
+        rows = [{"number": n, "outcome": "", "last_day": "2026-06-30", "score": 2} for n in (1, 2, 3)]      # 둘째와 셋째의 기한에는 없는 날이다
+        with mock.patch.object(confirm.cards, "today", return_value=datetime.date(2026, 12, 23)):
+            got = self.check_raw(json.dumps({"checks": rows}), index=index, picks=picks, pool=picks)
+        self.assertEqual((got.maybe, got.closed), ([PICKS[0], PICKS[1], PICKS[2]], {2}))
+
+    def test_ai_reads_the_whole_deadline(self):
+        """차례가 여럿이면 마지막 날이 뒤에 있다. 자료에서 가장 긴 기한은 100자다"""
+        long = "1차 2026. 1. 2. ~ 1. 30. / 2차 2026. 4. 1. ~ 4. 30. / 3차 2026. 7. 1. ~ 7. 31. / 4차 2026. 10. 29. ~ 12. 31."
+        self.ended(long[:100], "")
+        self.assertIn(long[:100], self.sent)
+
+    def test_two_different_last_days_for_one_benefit_are_no_answer(self):
+        """점수처럼, 같은 번호에 다르게 적었으면 모르는 것으로 둔다"""
+        self.assertEqual(self.ended("2026. 5. 1. ~ 6. 30.", "2026-05-31", "2026-06-30").closed, set())
+        self.assertEqual(self.ended("2026년 상반기", "2026-06-30", "").closed, set())
+        self.assertEqual(self.ended("2026년 상반기", "2026-06-30", "2026-06-30").closed, {0})
+
+    def test_what_the_code_knows_to_be_closed_stays_closed(self):
+        """AI가 마지막 날을 옮기지 못했어도 미리 읽어 둔 날이 지났으면 끝난 것이다"""
+        got = self.ended("상시", "", facts={"last_day": "2026-05-06"})
+        self.assertEqual((got.best, got.closed), ([], {0}))
 
     def test_picks_that_were_only_similar_need_two_points(self):
         """"직접"이 하나도 없어 넘어온 것은 1점이거나 확인하지 못했으면 보여 주지 않는다 ('고양이 중성화'에 긴급복지가 나왔다)"""

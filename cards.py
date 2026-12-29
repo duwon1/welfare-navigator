@@ -1,4 +1,4 @@
-"""혜택 자료를 화면 카드로 바꾼다. 금액과 접수 끝남은 AI가 읽어 둔 값(facts.py)을 보여 주고, 여기서 글을 읽지 않는다."""
+"""혜택 자료를 화면 카드로 바꾼다. 금액과 접수 끝남은 AI가 읽어 둔 값(facts.py)과 확인할 때(confirm.py) 안 것을 보여 주고, 여기서 글을 읽지 않는다."""
 import re
 from datetime import date, datetime, timedelta, timezone
 
@@ -48,12 +48,13 @@ def is_closed(item: dict, on: date) -> bool:
     return bool(read.get("stopped") or (read.get("last_day") and read["last_day"] < on.isoformat()))
 
 
-def make(item: dict, judged: dict[str, str], on: date | None = None) -> dict:
+def make(item: dict, judged: dict[str, str], on: date | None = None, closed: bool = False) -> dict:
+    """closed: 확인할 때(confirm.py) 옮긴 마지막 날이 지났는가. 미리 읽어 둔 것은 여기서 본다."""
     labels = lambda result: [conditions.FIELD_LABELS[k] for k, v in judged.items() if v == result]
     first_category = (item.get("category") or "").split("||")[0]
     return {"id": item["id"], "name": item["name"], "link": item["link"], "org": item["org"],
             "kind": KINDS.get(first_category, "etc"),
             "summary": _short(item["summary"] or item["benefit"], MAX_SUMMARY), "amount": (item.get("facts") or {}).get("amount"), "how": _how(item["how_to_apply"]),
             "deadline": DEADLINE.get(item["deadline"]) or _short(item["deadline"], MAX_DEADLINE), "contact": _contact(item["phone"]),
-            "closed": is_closed(item, on or today()),
+            "closed": closed or is_closed(item, on or today()),
             "matched": labels("match"), "to_check": labels("unknown")}

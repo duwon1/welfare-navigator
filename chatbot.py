@@ -158,8 +158,8 @@ def turn(data: dict) -> dict:
         return {**result, "answer": NO_DATA, "mode": "unavailable"}
     before = state
 
-    def show(hits: list) -> list[dict]:
-        return [cards.make(index.items[h.idx], h.judged) for h in hits]
+    def show(hits: list, closed: set[int] = frozenset()) -> list[dict]:
+        return [cards.make(index.items[h.idx], h.judged, closed=h.idx in closed) for h in hits]
 
     if not message and (offset or exclude):                  # 더 보기: 고른 혜택을 뺀 나머지를 검색 순서대로
         ranked = matcher.rank(index, state)
@@ -205,13 +205,13 @@ def turn(data: dict) -> dict:
             result.update(tokens=tokens + pick.tokens, mode="ai")
             if pick.hits:
                 done = confirm.check(index, pick.hits, pool, state, message, total, chat, pick.direct)
-                best, maybe, care = done.best, done.maybe, done.care
+                best, maybe, care, closed = done.best, done.maybe, done.care, done.closed
                 known, dropped = {h.idx for h in ranked}, {h.idx for h in done.dropped}
                 result.update(tokens=result["tokens"] + done.tokens, checked=done.done, dropped=[index.items[i]["id"] for i in sorted(dropped & known)])
                 ranked = [h for h in ranked if h.idx not in dropped]
             if best or maybe:                                # 글자가 걸린 혜택이 없어 준비한 안내(relax, loose)는 필요 없다
                 total = result["total"] = total + sum(h.idx not in known for h in best + maybe)      # '더 보기'의 남은 수를 셀 때 쓴다
-                result.update(hits=show(best), maybe=show(maybe), relax=[], loose=False)
+                result.update(hits=show(best), maybe=show(maybe, closed), relax=[], loose=False)
         if not best and not maybe:
             result["others"] = show(ranked[:PAGE])
     except llm.LLMUnavailable as e:                          # 조건은 그대로 돌려줘서 다시 시도할 수 있게 한다
